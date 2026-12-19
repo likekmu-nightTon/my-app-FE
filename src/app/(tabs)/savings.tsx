@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   Pressable,
@@ -40,6 +41,19 @@ const TABS: { key: TabKey; label: string }[] = [
 ];
 
 const TIPS_PAGE = TABS.findIndex((t) => t.key === 'tips');
+
+/** route param `tab` 값 → 탭. 예: /savings?tab=recommend (목표 화면의 "절약 방안 보기") */
+const TAB_PARAM: Record<string, TabKey> = {
+  recommend: 'tips',
+  compare: 'compare',
+  category: 'category',
+};
+
+type SavingsParams = {
+  tab?: string;
+  /** 같은 tab 값으로 다시 들어와도 다시 맞추도록 매번 바뀌는 값 */
+  nonce?: string;
+};
 
 const SEGMENT_COLORS: Record<SummarySegmentTone, ColorValue> = {
   white: Colors.surface,
@@ -83,10 +97,15 @@ export default function SavingsScreen() {
   const { width: pageWidth } = useWindowDimensions();
   const data = MOCK_SAVINGS;
 
-  const [pageIndex, setPageIndex] = useState(TIPS_PAGE);
+  const params = useLocalSearchParams<SavingsParams>();
+  const paramPage = params.tab && TAB_PARAM[params.tab] ? TABS.findIndex((t) => t.key === TAB_PARAM[params.tab!]) : -1;
+
+  const [initialPage] = useState(paramPage >= 0 ? paramPage : TIPS_PAGE);
+  const [pageIndex, setPageIndex] = useState(initialPage);
   const [pageHeights, setPageHeights] = useState<number[]>([]);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
 
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const pagerRef = useRef<ScrollViewInstance>(null);
   /** 탭 이름을 눌러 스크롤 중일 때의 목표 페이지. 지나가는 중간 페이지로 탭이 깜빡이지 않도록 */
   const scrollTargetRef = useRef<number | null>(null);
@@ -104,6 +123,21 @@ export default function SavingsScreen() {
     setPageIndex(index);
     pagerRef.current?.scrollTo({ x: index * pageWidth, animated: true });
   };
+
+  // route param으로 탭 지정: 화면이 이미 열려 다른 탭에 가 있던 경우에도 맞춘다.
+  // 탭 표시(state)는 렌더 중에 바로 바꾸고, 스크롤 위치는 effect에서 맞춘다.
+  const paramKey = `${params.tab ?? ''}|${params.nonce ?? ''}`;
+  const [prevParamKey, setPrevParamKey] = useState(paramKey);
+  if (paramKey !== prevParamKey) {
+    setPrevParamKey(paramKey);
+    if (paramPage >= 0) setPageIndex(paramPage);
+  }
+  useEffect(() => {
+    if (paramPage < 0) return;
+    scrollTargetRef.current = paramPage;
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    pagerRef.current?.scrollTo({ x: paramPage * pageWidth, animated: false });
+  }, [paramKey, paramPage, pageWidth]); // paramKey: 새로 이동해 올 때마다 실행
 
   const handlePagerScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const index = Math.round(e.nativeEvent.contentOffset.x / pageWidth);
@@ -165,6 +199,7 @@ export default function SavingsScreen() {
       </View>
 
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, showApplyButton && styles.scrollContentWithButton]}
         directionalLockEnabled
@@ -182,7 +217,7 @@ export default function SavingsScreen() {
           directionalLockEnabled
           nestedScrollEnabled
           showsHorizontalScrollIndicator={false}
-          contentOffset={{ x: TIPS_PAGE * pageWidth, y: 0 }}
+          contentOffset={{ x: initialPage * pageWidth, y: 0 }}
           onScroll={handlePagerScroll}
           onScrollBeginDrag={() => (scrollTargetRef.current = null)}
           scrollEventThrottle={16}

@@ -32,4 +32,7 @@ export const Colors = {
   // 캘린더 화면
   syncDot: '#1E9E4A',
   pastDot: '#C9CDD3',
+  // 목표 화면
+  successText: '#1E8E3E',
+  successBg: '#E3F5E8',
 } as const;
