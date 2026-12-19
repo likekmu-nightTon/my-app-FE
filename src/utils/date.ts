@@ -19,3 +19,15 @@ export const monthInfo = (year: number, month: number) => ({
   firstWeekday: new Date(year, month - 1, 1).getDay(),
   days: new Date(year, month, 0).getDate(),
 });
+
+/** '2026-12-22' → '2026. 12. 22 (화)' */
+export const formatDotDate = (key: string) => {
+  const { year, month, day } = parseDateKey(key);
+  return `${year}. ${pad(month)}. ${pad(day)} (${weekdayOf(key)})`;
+};
+
+/** '2026. 12. 22 (화)' → '2026-12-22'. 형식이 다르면 null */
+export const parseDotDate = (text: string) => {
+  const m = text.match(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/);
+  return m ? dateKey(Number(m[1]), Number(m[2]), Number(m[3])) : null;
+};

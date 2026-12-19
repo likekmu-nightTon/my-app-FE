@@ -31,8 +31,23 @@ export function EventCard({ event, categoryName, past, onPressAmount }: Props) {
           {event.title}
         </Text>
         <Text style={styles.sub} numberOfLines={1}>
-          {event.time} ·{' '}
-          {event.justAdded ? <Text style={styles.justAdded}>방금 추가됨</Text> : categoryName}
+          {event.time ? (
+            <>
+              {event.time} ·{' '}
+              {event.justAdded ? <Text style={styles.justAdded}>방금 추가됨</Text> : categoryName}
+            </>
+          ) : (
+            // 시간 없는 일정: 시간 자리를 비우고 카테고리
+            <>
+              {categoryName}
+              {event.justAdded && (
+                <>
+                  {' · '}
+                  <Text style={styles.justAdded}>방금 추가됨</Text>
+                </>
+              )}
+            </>
+          )}
         </Text>
       </View>
 

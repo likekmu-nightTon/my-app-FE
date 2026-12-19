@@ -18,17 +18,33 @@ type Props = {
   /** 선택된 날짜 YYYY-MM-DD */
   selected: string;
   /** 날짜별 점 색 */
-  dots: Record<string, DotTone>;
+  dots?: Record<string, DotTone>;
   onSelect: (key: string) => void;
   onPrev: () => void;
   onNext: () => void;
+  /** 아래 점 범례 표시 (기본 true) */
+  showLegend?: boolean;
+  /** 작은 크기 (날짜 선택 시트용) */
+  compact?: boolean;
 };
 
 const CELL_HEIGHT = 54;
 const CIRCLE = 40;
+const SMALL_CELL_HEIGHT = 44;
+const SMALL_CIRCLE = 36;
 
 /** 월 이동 + 요일 줄 + 7열 날짜 그리드 + 범례 */
-export function MonthCalendar({ year, month, selected, dots, onSelect, onPrev, onNext }: Props) {
+export function MonthCalendar({
+  year,
+  month,
+  selected,
+  dots = {},
+  onSelect,
+  onPrev,
+  onNext,
+  showLegend = true,
+  compact = false,
+}: Props) {
   const { firstWeekday, days } = monthInfo(year, month);
   const cells: (number | null)[] = [
     ...Array.from({ length: firstWeekday }, () => null),
@@ -43,7 +59,7 @@ export function MonthCalendar({ year, month, selected, dots, onSelect, onPrev, o
         <Pressable onPress={onPrev} hitSlop={12} style={styles.arrow} accessibilityRole="button" accessibilityLabel="이전 달">
           <Icon name={{ ios: 'chevron.left', android: 'chevron_left' }} size={18} color={Colors.text} />
         </Pressable>
-        <Text style={styles.monthTitle}>
+        <Text style={[styles.monthTitle, compact && small.monthTitle]}>
           {year}년 {month}월
         </Text>
         <Pressable onPress={onNext} hitSlop={12} style={styles.arrow} accessibilityRole="button" accessibilityLabel="다음 달">
@@ -53,7 +69,7 @@ export function MonthCalendar({ year, month, selected, dots, onSelect, onPrev, o
 
       <View style={styles.row}>
         {WEEKDAYS.map((w, i) => (
-          <Text key={w} style={[styles.weekday, i === 0 && styles.sunday]}>
+          <Text key={w} style={[styles.weekday, compact && small.weekday, i === 0 && styles.sunday]}>
             {w}
           </Text>
         ))}
@@ -62,20 +78,22 @@ export function MonthCalendar({ year, month, selected, dots, onSelect, onPrev, o
       {weeks.map((week, wi) => (
         <View key={wi} style={styles.row}>
           {week.map((day, di) => {
-            if (day == null) return <View key={di} style={styles.cell} />;
+            if (day == null) return <View key={di} style={[styles.cell, compact && small.cell]} />;
             const key = dateKey(year, month, day);
             const isSelected = key === selected;
             const dot = dots[key];
             return (
               <Pressable
                 key={di}
-                style={styles.cell}
+                style={[styles.cell, compact && small.cell]}
                 onPress={() => onSelect(key)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isSelected }}
                 accessibilityLabel={`${month}월 ${day}일`}>
-                <View style={[styles.circle, isSelected && styles.circleOn]}>
-                  <Text style={[styles.day, di === 0 && styles.sunday, isSelected && styles.dayOn]}>{day}</Text>
+                <View style={[styles.circle, compact && small.circle, isSelected && styles.circleOn]}>
+                  <Text style={[styles.day, compact && small.day, di === 0 && styles.sunday, isSelected && styles.dayOn]}>
+                    {day}
+                  </Text>
                 </View>
                 {dot && (
                   <View
@@ -88,11 +106,13 @@ export function MonthCalendar({ year, month, selected, dots, onSelect, onPrev, o
         </View>
       ))}
 
-      <View style={styles.legend}>
-        <LegendItem tone="filled" label="예상 지출 입력됨" />
-        <LegendItem tone="needed" label="입력 필요" />
-        <LegendItem tone="past" label="지난 일정" />
-      </View>
+      {showLegend && (
+        <View style={styles.legend}>
+          <LegendItem tone="filled" label="예상 지출 입력됨" />
+          <LegendItem tone="needed" label="입력 필요" />
+          <LegendItem tone="past" label="지난 일정" />
+        </View>
+      )}
     </View>
   );
 }
@@ -192,5 +212,29 @@ const styles = StyleSheet.create({
   legendText: {
     fontSize: 15,
     color: Colors.iconMuted,
+  },
+});
+
+/** compact: 날짜 선택 시트용 작은 크기 */
+const small = StyleSheet.create({
+  monthTitle: {
+    fontSize: 17,
+  },
+  weekday: {
+    fontSize: 13,
+    marginTop: 10,
+    marginBottom: 8,
+  },
+  cell: {
+    height: SMALL_CELL_HEIGHT,
+    justifyContent: 'center',
+  },
+  circle: {
+    width: SMALL_CIRCLE,
+    height: SMALL_CIRCLE,
+    borderRadius: SMALL_CIRCLE / 2,
+  },
+  day: {
+    fontSize: 16,
   },
 });

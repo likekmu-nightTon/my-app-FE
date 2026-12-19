@@ -13,9 +13,11 @@ export type CalendarEvent = {
   /** YYYY-MM-DD */
   date: string;
   title: string;
-  /** HH:mm */
+  /** HH:mm. 시간 없는 일정(직접 추가)은 '' */
   time: string;
   category: CategoryKey;
+  /** 카테고리 키에 없는 이름(예: '기타')을 그대로 보여줄 때 */
+  categoryLabel?: string;
   /** 예상 지출(지난 일정은 실제 쓴 금액). 미입력이면 null */
   amount: number | null;
   /** 시간 옆에 파란 "방금 추가됨" 표시 */

@@ -80,12 +80,6 @@ const STATUS_STYLE: Record<Status, { label: string; bg: ColorValue; fg: ColorVal
 const statusOf = (ratio: number): Status =>
   ratio >= DANGER_RATIO ? 'danger' : ratio >= CAUTION_RATIO ? 'caution' : 'ok';
 
-/** 하루 사용 가능액: 1,000원 이상이면 100원 단위 내림, 미만이면 원 단위 그대로 */
-const dailyAllowance = (planned: number, spent: number, days: number) => {
-  const daily = Math.max(0, planned - spent) / Math.max(1, days);
-  return daily >= 1000 ? Math.floor(daily / 100) * 100 : Math.floor(daily);
-};
-
 /** "쇼핑 · 꾸밈" → "쇼핑" */
 const firstWord = (name: string) => name.split(' · ')[0];
 
@@ -178,14 +172,7 @@ export default function SavingsScreen() {
   const pages: Record<TabKey, ReactNode> = {
     tips: <TipsTab tips={data.tips} categoryByKey={categoryByKey} selected={selected} onToggle={toggleTip} />,
     compare: <CompareTab rows={data.comparison} categoryByKey={categoryByKey} />,
-    category: (
-      <CategoryTab
-        categories={data.categories}
-        tips={data.tips}
-        remainingDays={data.remainingDays}
-        onPressTips={() => goToPage(TIPS_PAGE)}
-      />
-    ),
+    category: <CategoryTab categories={data.categories} />,
   };
 
   return (
@@ -366,7 +353,6 @@ function CompareTab({
         <CompareSummary label="덜 쓰는 곳" count={down.length} color={Colors.primary} names={down.map((i) => firstWord(i.name))} />
       </View>
 
-      <Text style={styles.compareCaption}>지금 속도로 월말까지 쓰면 예상되는 금액</Text>
       <View style={styles.legend}>
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: Colors.lastMonthBar }]} />
@@ -460,24 +446,9 @@ function CompareSummary({ label, count, color, names }: { label: string; count: 
 // ---------------------------------------------------------------------------
 // tab 3: 카테고리별
 // ---------------------------------------------------------------------------
-function CategoryTab({
-  categories,
-  tips,
-  remainingDays,
-  onPressTips,
-}: {
-  categories: BudgetCategory[];
-  tips: SavingTip[];
-  remainingDays: number;
-  onPressTips: () => void;
-}) {
+function CategoryTab({ categories }: { categories: BudgetCategory[] }) {
   const rows = categories
-    .map((c) => ({
-      ...c,
-      ratio: ratioOf(c.spent, c.planned),
-      daily: dailyAllowance(c.planned, c.spent, remainingDays),
-      tipCount: tips.filter((t) => t.category === c.key).length,
-    }))
+    .map((c) => ({ ...c, ratio: ratioOf(c.spent, c.planned) }))
     .sort((a, b) => b.ratio - a.ratio);
 
   return (
@@ -504,15 +475,6 @@ function CategoryTab({
               </View>
 
               <ProgressBar ratio={row.ratio} height={8} color={s.bar} />
-
-              <View style={styles.categoryFoot}>
-                <Text style={styles.categoryDaily}>하루 {won(row.daily)}까지 쓸 수 있어요</Text>
-                {row.tipCount > 0 && (
-                  <Pressable hitSlop={8} onPress={onPressTips} accessibilityRole="link">
-                    <Text style={styles.categoryLink}>절약 방안 {row.tipCount}개 ›</Text>
-                  </Pressable>
-                )}
-              </View>
             </View>
           );
         })}
@@ -774,15 +736,10 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.5,
   },
-  compareCaption: {
-    marginTop: 20,
-    fontSize: 14,
-    color: Colors.iconMuted,
-  },
   legend: {
     flexDirection: 'row',
     gap: 16,
-    marginTop: 8,
+    marginTop: 16,
   },
   legendItem: {
     flexDirection: 'row',
@@ -931,22 +888,5 @@ const styles = StyleSheet.create({
   categoryPercent: {
     fontSize: 14,
     fontWeight: '700',
-  },
-  categoryFoot: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 14,
-    gap: 8,
-  },
-  categoryDaily: {
-    flexShrink: 1,
-    fontSize: 13,
-    color: Colors.textSecondary,
-  },
-  categoryLink: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.primary,
   },
 });

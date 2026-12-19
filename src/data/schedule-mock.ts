@@ -3,6 +3,8 @@
 // 화면은 이 객체들만 읽어서 그린다.
 // ---------------------------------------------------------------------------
 
+import type { CategoryKey } from '@/data/mock';
+
 export type CalendarEvent = {
   id: string;
   title: string;
@@ -14,6 +16,15 @@ export type CalendarEvent = {
 
 export const SCHEDULE_CATEGORIES = ['약속 · 행사', '식비', '취미', '쇼핑 · 꾸밈', '기타'] as const;
 export type ScheduleCategory = (typeof SCHEDULE_CATEGORIES)[number];
+
+/** 추가 일정 카테고리 → 캘린더/예산 카테고리 키. 대응 키가 없으면 null(이름 그대로 표시) */
+export const SCHEDULE_CATEGORY_KEY: Record<ScheduleCategory, CategoryKey | null> = {
+  '약속 · 행사': 'social',
+  식비: 'food',
+  취미: 'hobby',
+  '쇼핑 · 꾸밈': 'shopping',
+  기타: null,
+};
 
 /** [추가 일정] 화면 */
 export const MOCK_SCHEDULE_FORM = {
@@ -44,7 +55,7 @@ export const MOCK_RESULT_A = {
     before: 80000,
     after: 50000,
     monthlySpare: 120000,
-    tip: '비슷한 송년회는 지난달 평균 34,000원을 썼어요. 2차는 미리 정해두면 좋아요.',
+    tip: '비슷한 송년회는 지난달 평균 34,000원을 썼어요.',
   },
 };
 
@@ -97,9 +108,14 @@ export const MOCK_CHANGED_PLAN = {
 export type ScheduleResultParams = {
   name: string;
   date: string;
+  /** HH:mm. 캘린더에서 가져온 일정만 있고 직접 추가는 '' */
+  time?: string;
   category: string;
   amount: string;
 };
+
+/** "12/22 (화) 19:00 · 강남역" → "19:00". 없으면 '' */
+export const timeOf = (when: string) => when.match(/\d{1,2}:\d{2}/)?.[0] ?? '';
 
 /** 변경된 계획 화면으로 넘기는 route params */
 export type ChangedPlanParams = ScheduleResultParams & {

@@ -41,6 +41,8 @@ export const MOCK_HOME = {
   monthlyIncome: 850000,
   spare: 120000,
   goal: {
+    /** 목표 탭의 목표 id */
+    id: 'osaka' as GoalId,
     maxSavings: 573500,
     title: '오사카 여행',
     daysLeft: 48,
