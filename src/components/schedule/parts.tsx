@@ -76,6 +76,39 @@ export function Checkbox({ checked }: { checked: boolean }) {
   );
 }
 
+/** 체크 카드 (절감 방안 화면). 왼쪽 체크박스 + 굵은 제목·회색 설명 + 오른쪽 파란 굵은 금액. 선택: 파란 두꺼운 테두리 */
+export function CheckCard({
+  checked,
+  title,
+  description,
+  amountText,
+  onPress,
+}: {
+  checked: boolean;
+  title: string;
+  description: string;
+  /** 오른쪽 파란 글씨 (예: "-24,000", "+24,000") */
+  amountText: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked }}
+      style={[styles.checkCard, checked ? styles.checkCardOn : styles.checkCardOff]}>
+      <View style={styles.checkWrap}>
+        <Checkbox checked={checked} />
+      </View>
+      <View style={styles.checkCardText}>
+        <Text style={styles.checkCardTitle}>{title}</Text>
+        <Text style={styles.checkCardDesc}>{description}</Text>
+      </View>
+      <Text style={styles.checkCardAmount}>{amountText}</Text>
+    </Pressable>
+  );
+}
+
 /** 구간 막대. 각 구간은 total 대비 비율로 그리고, 남는 부분은 트랙 색. */
 export function SegmentBar({
   total,
@@ -276,6 +309,47 @@ const styles = StyleSheet.create({
   checkboxOn: {
     backgroundColor: Colors.primary,
     borderColor: Colors.primary,
+  },
+
+  checkCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: Colors.surface,
+    borderRadius: 20,
+    paddingVertical: 18,
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  checkCardOn: {
+    borderWidth: 2,
+    borderColor: Colors.primary,
+  },
+  checkCardOff: {
+    borderWidth: 1,
+    borderColor: Colors.chipBorder,
+    // 테두리 두께 차이만큼 보정
+    margin: 1,
+  },
+  checkWrap: {
+    paddingTop: 2,
+  },
+  checkCardText: {
+    flex: 1,
+    gap: 6,
+  },
+  checkCardTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  checkCardDesc: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+  },
+  checkCardAmount: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.primary,
   },
 
   bar: {

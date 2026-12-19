@@ -3,17 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { RingChart } from '@/components/goal/ring-chart';
+import { RingChart, type RingSegment } from '@/components/goal/ring-chart';
+import { Icon } from '@/components/icon';
 import { ProgressBar } from '@/components/progress-bar';
 import { Colors } from '@/constants/colors';
-import {
-  MOCK_GOALS,
-  type GoalDetail,
-  type GoalId,
-  type GoalSummary,
-  type RichText,
-} from '@/data/mock';
+import { useGoals, type NewGoalPlan } from '@/data/goal-store';
+import { MOCK_HOME, type GoalDetail, type GoalSummary, type RichText } from '@/data/mock';
+import { parseDateKey } from '@/utils/date';
 import { formatNumber, ratioOf, won } from '@/utils/format';
+import { newGoalNumbers, shortDotDate } from '@/utils/goal';
 
 const dDayLabel = (daysLeft: number | null) => (daysLeft === null ? '기한 없음' : `D-${daysLeft}`);
 
@@ -22,27 +20,36 @@ const dDayLabel = (daysLeft: number | null) => (daysLeft === null ? '기한 없�
 // ---------------------------------------------------------------------------
 export default function GoalsScreen() {
   const insets = useSafeAreaInsets();
-  const data = MOCK_GOALS;
+  const { goals, defaultId } = useGoals();
+  /** 상단 칩에 나오는 목표 (비상금 제외). 새로 추가한 목표는 끝에 붙는다 */
+  const chipGoals = goals.filter((g) => g.showChip);
   const params = useLocalSearchParams<{ goal?: string; nonce?: string }>();
-  const paramGoal = data.chipIds.find((id) => id === params.goal);
-  const [selectedId, setSelectedId] = useState<GoalId>(paramGoal ?? data.defaultId);
+  const paramGoal = chipGoals.find((g) => g.summary.id === params.goal)?.summary.id;
+  const [selectedId, setSelectedId] = useState<string>(paramGoal ?? defaultId);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const chipScrollRef = useRef<ScrollViewInstance>(null);
 
-  // route param으로 목표 지정 (예: 홈의 목표 카드). 이미 열려 다른 목표를 보고 있던 경우에도 맞춘다.
+  // route param으로 목표 지정 (예: 홈의 목표 카드, 새 목표 추가 후). 이미 열려 다른 목표를 보고 있던 경우에도 맞춘다.
   const paramKey = `${params.goal ?? ''}|${params.nonce ?? ''}`;
   const [prevParamKey, setPrevParamKey] = useState(paramKey);
   if (paramKey !== prevParamKey) {
     setPrevParamKey(paramKey);
     if (paramGoal) setSelectedId(paramGoal);
   }
+
+  const lastChipId = chipGoals[chipGoals.length - 1]?.summary.id;
+  const selectedIsLast = selectedId === lastChipId;
   useEffect(() => {
-    if (paramGoal) scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [paramKey, paramGoal]);
+    if (!paramGoal) return;
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    // 칩 줄 끝의 목표(새로 추가한 목표)가 선택되면 칩이 보이도록 끝까지 스크롤
+    if (paramGoal === lastChipId) chipScrollRef.current?.scrollToEnd({ animated: false });
+  }, [paramKey, paramGoal, lastChipId]);
 
-  const goal = data.goals.find((g) => g.id === selectedId)!;
-  const detail = data.details[selectedId];
+  const entry = chipGoals.find((g) => g.summary.id === selectedId) ?? chipGoals[0];
+  const goal = entry.summary;
 
-  const selectGoal = (id: GoalId) => {
+  const selectGoal = (id: string) => {
     setSelectedId(id);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
@@ -59,27 +66,34 @@ export default function GoalsScreen() {
           <Text style={styles.headerTitle}>목표</Text>
           <Pressable
             accessibilityRole="button"
-            onPress={() => console.log('[goals] 새 목표')}
+            onPress={() => router.push('/goal/new')}
             style={({ pressed }) => [styles.newGoalButton, pressed && styles.pressed]}>
             <Text style={styles.newGoalText}>+ 새 목표</Text>
           </Pressable>
         </View>
-        <View style={styles.chips}>
-          {data.chipIds.map((id) => {
-            const selected = id === selectedId;
-            const title = data.goals.find((g) => g.id === id)?.title ?? id;
+        <ScrollView
+          ref={chipScrollRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chipScroll}
+          contentContainerStyle={styles.chips}
+          onContentSizeChange={() => {
+            if (selectedIsLast) chipScrollRef.current?.scrollToEnd({ animated: false });
+          }}>
+          {chipGoals.map(({ summary }) => {
+            const selected = summary.id === selectedId;
             return (
               <Pressable
-                key={id}
+                key={summary.id}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
-                onPress={() => selectGoal(id)}
+                onPress={() => selectGoal(summary.id)}
                 style={[styles.chip, selected && styles.chipSelected]}>
-                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{title}</Text>
+                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{summary.title}</Text>
               </Pressable>
             );
           })}
-        </View>
+        </ScrollView>
       </View>
 
       <ScrollView
@@ -87,12 +101,86 @@ export default function GoalsScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
-        <SummaryCard goal={goal} detail={detail} />
-        <ProjectionCard projection={detail.projection} />
-        <SavingPlanCard plan={detail.savingPlan} onPress={openSavingTips} />
-        <RecordsSection records={detail.records} />
+        {entry.detail?.kind === 'preset' && (
+          <PresetGoalContent goal={goal} detail={entry.detail.data} onOpenSavingTips={openSavingTips} />
+        )}
+        {entry.detail?.kind === 'new' && <NewGoalContent goal={goal} plan={entry.detail.plan} />}
       </ScrollView>
     </View>
+  );
+}
+
+/** 기존 목표 (오사카 여행 · 노트북 교체) */
+function PresetGoalContent({
+  goal,
+  detail,
+  onOpenSavingTips,
+}: {
+  goal: GoalSummary;
+  detail: GoalDetail;
+  onOpenSavingTips: () => void;
+}) {
+  const footer =
+    detail.footer === 'monthlyPlanned'
+      ? `이번 달 여유 ${won(detail.monthlyPlanned)} 예정`
+      : `목표까지 ${won(Math.max(0, goal.target - goal.saved))} 남았어요`;
+  return (
+    <>
+      <SummaryCard
+        goal={goal}
+        meta={`${goal.isMain ? '대표 목표' : '세부 목표'} · ${detail.dateLabel}`}
+        segments={[
+          { ratio: ratioOf(goal.saved, goal.target), color: Colors.surface },
+          { ratio: ratioOf(detail.monthlyPlanned, goal.target), color: Colors.primary },
+        ]}
+        footer={footer}
+      />
+      <ProjectionCard projection={detail.projection} />
+      <SavingPlanCard plan={detail.savingPlan} onPress={onOpenSavingTips} />
+      <RecordsSection records={detail.records} />
+    </>
+  );
+}
+
+/** [새 목표]에서 추가한 목표 */
+function NewGoalContent({ goal, plan }: { goal: GoalSummary; plan: NewGoalPlan }) {
+  const nums = newGoalNumbers({
+    target: goal.target,
+    fromSpare: plan.fromSpare,
+    cutTotal: plan.cuts.reduce((s, c) => s + c.amount, 0),
+    targetDate: plan.targetDate,
+    today: plan.createdAt,
+    spare: MOCK_HOME.spare,
+  });
+
+  // 저축 기록: 여유 금액 배분 + 절감 방안마다 한 줄 (목표 금액을 넘는 부분은 빼고, 0원 줄은 생략)
+  const { month, day } = parseDateKey(plan.createdAt);
+  const dateLabel = `${month}월 ${day}일`;
+  const raw = [
+    { id: 'spare', title: `${month}월 여유 금액 배분`, amount: plan.fromSpare },
+    ...plan.cuts.map((c) => ({ id: `cut-${c.id}`, title: `절감 방안 반영 · ${c.shortName}`, amount: c.amount })),
+  ];
+  const records = raw
+    .map((r, i) => {
+      const before = raw.slice(0, i).reduce((s, x) => s + x.amount, 0);
+      const amount = Math.max(0, Math.min(r.amount, goal.target - before));
+      return { ...r, date: dateLabel, amount };
+    })
+    .filter((r) => r.amount > 0);
+
+  return (
+    <>
+      <SummaryCard
+        goal={goal}
+        meta={`새 목표 · ${plan.targetDate ? `${shortDotDate(plan.targetDate)} 목표` : '기한 없음'}`}
+        segments={[
+          { ratio: ratioOf(nums.spareIn, goal.target), color: Colors.surface },
+          { ratio: ratioOf(nums.cutIn, goal.target), color: Colors.primary },
+        ]}
+      />
+      <AchievePlanCard plan={plan} monthly={nums.monthly} remaining={nums.remaining} />
+      <RecordsSection records={records} />
+    </>
   );
 }
 
@@ -107,19 +195,26 @@ function Rich({ parts, strongStyle }: { parts: RichText; strongStyle: object }) 
   ));
 }
 
-function SummaryCard({ goal, detail }: { goal: GoalSummary; detail: GoalDetail }) {
+function SummaryCard({
+  goal,
+  meta,
+  segments,
+  footer,
+}: {
+  goal: GoalSummary;
+  /** 왼쪽 위 회색 글씨 */
+  meta: string;
+  /** 링 구간 (12시 방향부터) */
+  segments: RingSegment[];
+  /** 아래 파란 점 안내 줄. 없으면 숨김 */
+  footer?: string;
+}) {
   const percent = Math.round(ratioOf(goal.saved, goal.target) * 100);
-  const footer =
-    detail.footer === 'monthlyPlanned'
-      ? `이번 달 여유 ${won(detail.monthlyPlanned)} 예정`
-      : `목표까지 ${won(Math.max(0, goal.target - goal.saved))} 남았어요`;
 
   return (
     <View style={styles.darkCard}>
       <View style={styles.darkTopRow}>
-        <Text style={styles.darkMeta}>
-          {goal.isMain ? '대표 목표' : '세부 목표'} · {detail.dateLabel}
-        </Text>
+        <Text style={styles.darkMeta}>{meta}</Text>
         <View style={styles.dDayPill}>
           <Text style={styles.dDayText}>{dDayLabel(goal.daysLeft)}</Text>
         </View>
@@ -127,14 +222,7 @@ function SummaryCard({ goal, detail }: { goal: GoalSummary; detail: GoalDetail }
       <Text style={styles.darkTitle}>{goal.title}</Text>
 
       <View style={styles.darkBody}>
-        <RingChart
-          size={RING_SIZE}
-          thickness={RING_THICKNESS}
-          trackColor={Colors.segmentUsed}
-          segments={[
-            { ratio: ratioOf(goal.saved, goal.target), color: Colors.surface },
-            { ratio: ratioOf(detail.monthlyPlanned, goal.target), color: Colors.primary },
-          ]}>
+        <RingChart size={RING_SIZE} thickness={RING_THICKNESS} trackColor={Colors.segmentUsed} segments={segments}>
           <Text style={styles.ringPercent}>{percent}%</Text>
           <Text style={styles.ringLabel}>달성</Text>
         </RingChart>
@@ -147,10 +235,74 @@ function SummaryCard({ goal, detail }: { goal: GoalSummary; detail: GoalDetail }
         </View>
       </View>
 
-      <View style={styles.darkFooter}>
-        <View style={styles.blueDot} />
-        <Text style={styles.darkFooterText}>{footer}</Text>
+      {footer != null && (
+        <View style={styles.darkFooter}>
+          <View style={styles.blueDot} />
+          <Text style={styles.darkFooterText}>{footer}</Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** 새 목표: "달성 계획" 카드 */
+function AchievePlanCard({
+  plan,
+  monthly,
+  remaining,
+}: {
+  plan: NewGoalPlan;
+  monthly: number | null;
+  remaining: number;
+}) {
+  const note: RichText =
+    plan.targetDate == null || monthly == null
+      ? [{ text: '목표 날짜를 정하면 매달 모을 금액을 계산해 드려요.' }]
+      : remaining === 0
+        ? [{ text: '이번 달에 목표 금액을 모두 채웠어요.' }]
+        : [
+            { text: '남은 기간 동안 매달 ' },
+            { text: won(monthly), tone: 'strong' },
+            { text: '씩 모으면 ' },
+            { text: shortDotDate(plan.targetDate), tone: 'strong' },
+            { text: '까지 남은 ' },
+            { text: won(remaining), tone: 'strong' },
+            { text: '을 채울 수 있어요.' },
+          ];
+  const showBadge = plan.targetDate != null && monthly != null && monthly > 0;
+
+  return (
+    <View style={styles.grayCard}>
+      <View style={styles.cardHeader}>
+        <Text style={styles.cardTitle}>달성 계획</Text>
+        {showBadge && (
+          <View style={[styles.badge, { backgroundColor: Colors.primarySoft }]}>
+            <Text style={[styles.badgeText, { color: Colors.primary }]}>월 {won(monthly)}씩</Text>
+          </View>
+        )}
       </View>
+
+      <Text style={styles.projectionNote}>
+        <Rich parts={note} strongStyle={styles.noteStrong} />
+      </Text>
+
+      {plan.cuts.length > 0 && (
+        <View style={styles.cutRows}>
+          {plan.cuts.map((c) => (
+            <View key={c.id} style={styles.cutRow}>
+              <Icon
+                name={{ ios: 'checkmark.circle', android: 'check_circle' }}
+                size={18}
+                color={Colors.primary}
+              />
+              <Text style={styles.cutTitle} numberOfLines={1}>
+                {c.title}
+              </Text>
+              <Text style={styles.cutAmount}>+{won(c.amount)}/월</Text>
+            </View>
+          ))}
+        </View>
+      )}
     </View>
   );
 }
@@ -308,11 +460,16 @@ const styles = StyleSheet.create({
     gap: SECTION_GAP,
   },
 
-  // chips
+  // chips (가로 스크롤: 화면 끝까지 넘어가도록 좌우 여백을 스크롤 안쪽으로)
+  chipScroll: {
+    marginTop: 4,
+    marginHorizontal: -H_PADDING,
+    flexGrow: 0,
+  },
   chips: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 4,
+    paddingHorizontal: H_PADDING,
   },
   chip: {
     height: 40,
@@ -523,6 +680,33 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: Colors.surface,
+  },
+
+  // achieve plan card (새 목표)
+  cutRows: {
+    marginTop: 14,
+    gap: 8,
+  },
+  cutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: Colors.chipBorder,
+    backgroundColor: Colors.surface,
+    gap: 10,
+  },
+  cutTitle: {
+    flex: 1,
+    fontSize: 14,
+    color: Colors.text,
+  },
+  cutAmount: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.primary,
   },
 
   // sections
