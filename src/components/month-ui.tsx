@@ -41,6 +41,14 @@ export function useTask() {
   return { pending, error, run };
 }
 
+// 앱 복귀 시 저장 요청보다 먼저 월 데이터가 갱신돼도 편집 중인 값이 오래됐음을 알린다.
+export function useFormTask(version: number) {
+  const [initialVersion] = useState(version);
+  const task = useTask();
+  const changed = initialVersion !== version && !task.pending;
+  return { ...task, error: task.error || (changed ? '계획이 변경됐어요. 입력한 내용을 확인한 뒤 저장해 주세요.' : '') };
+}
+
 export function Notice({ text }: { text?: string | null }) {
   return text ? (
     <Text accessibilityRole="alert" style={ui.error}>

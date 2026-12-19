@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { MonthView, Notice, useTask } from '@/components/month-ui';
+import { MonthView, Notice, useFormTask } from '@/components/month-ui';
 import { save, type Snapshot } from '@/data/month-store';
 import { previewFixed } from '@/data/plan-store';
 import type { FixedInput } from '@/types/finance';
@@ -35,12 +35,12 @@ const MAX_DIGITS = 13;
 // [고정 추가] 고정 지출 추가
 // ---------------------------------------------------------------------------
 export default function AddFixedScreen() {
-  return <MonthView>{(data) => <FixedForm key={data.home.version} data={data} />}</MonthView>;
-}
-function FixedForm({ data }: { data: Snapshot }) {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  return <MonthView>{(data) => <FixedForm key={id ?? 'new'} id={id} data={data} />}</MonthView>;
+}
+function FixedForm({ data, id }: { data: Snapshot; id?: string }) {
   const item = data.finance.fixedExpenses.find((f) => f.fixedId === Number(id));
-  const { pending, run, error } = useTask();
+  const { pending, run, error } = useFormTask(data.home.version);
   const [name, setName] = useState(item?.name ?? defaults.name);
   const [category, setCategory] = useState<FixedCategory>((item?.category.toLowerCase() as FixedCategory) ?? defaults.category);
   const [amountDigits, setAmountDigits] = useState(String(item?.amount ?? defaults.amount));

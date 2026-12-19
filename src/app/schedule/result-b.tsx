@@ -16,7 +16,7 @@ import { Colors } from '@/constants/colors';
 import { MissingReview, useScheduleReview } from '@/components/schedule/review';
 import { Notice } from '@/components/month-ui';
 import { setReview } from '@/data/review-store';
-import { optionDescription } from '@/data/month-views';
+import { eventShortfalls, optionDescription } from '@/data/month-views';
 import { formatNumber, won } from '@/utils/format';
 
 export default function ResultBScreen() {
@@ -25,12 +25,17 @@ export default function ResultBScreen() {
   if (!review || review.change.action === 'DELETE') return <MissingReview />;
   const { change, preview } = review;
   const subtitle = change.title + ' · ' + change.date + ' · ' + review.category;
-  const remaining = Math.max(0, preview.categoryImpact?.remainingBefore ?? ((change.expectedAmount ?? 0) - preview.shortfall));
+  const gap = eventShortfalls(preview);
+  const categoryOver = gap.category > 0;
+  const over = categoryOver ? gap.category : gap.monthly;
+  const remaining = Math.max(0, categoryOver && preview.categoryImpact
+    ? preview.categoryImpact.remainingBefore
+    : (change.expectedAmount ?? 0) - over);
   const data = {
-    overAmount: preview.shortfall,
+    overAmount: gap.monthly || gap.category,
     expectedSpend: change.expectedAmount ?? 0,
     categoryRemaining: remaining,
-    bar: { remaining, over: preview.shortfall, total: remaining + preview.shortfall },
+    bar: { remaining, over, total: remaining + over },
     impact: { before: preview.availableBefore ?? 0, after: preview.availableBeforeAdjustment },
     options: preview.options.map((o) => ({ id: o.code, title: o.label, description: optionDescription(o) })),
   };
@@ -46,7 +51,7 @@ export default function ResultBScreen() {
           tone="over"
           title={
             <>
-              예산보다 <Text style={styles.danger}>{won(data.overAmount)}</Text> 많아요
+              {gap.monthly ? '월 예산' : review.category + ' 예산'}보다 <Text style={styles.danger}>{won(data.overAmount)}</Text> 많아요
             </>
           }
           subtitle={subtitle}
@@ -56,7 +61,7 @@ export default function ResultBScreen() {
           <StatRow label="예상 지출">
             <Text style={styles.bigValue}>{won(data.expectedSpend)}</Text>
           </StatRow>
-          <StatRow label={preview.categoryImpact ? review.category + ' 남은 예산' : '사용 가능한 금액'}>
+          <StatRow label={categoryOver ? review.category + ' 남은 예산' : '사용 가능한 금액'}>
             <Text style={styles.value}>{won(data.categoryRemaining)}</Text>
           </StatRow>
           <View style={styles.barWrap}>
@@ -70,7 +75,7 @@ export default function ResultBScreen() {
           </View>
           <View style={styles.barLabels}>
             <Text style={styles.barLabel}>남은 예산 {formatNumber(data.bar.remaining)}</Text>
-            <Text style={styles.overLabel}>초과 {formatNumber(data.bar.over)}</Text>
+            <Text style={styles.overLabel}>{categoryOver ? '항목 초과' : '월 초과'} {formatNumber(data.bar.over)}</Text>
           </View>
           <View style={styles.impactBox}>
             <Text style={styles.impactText}>

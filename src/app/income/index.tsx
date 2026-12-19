@@ -16,7 +16,8 @@ import { GoalSheet } from '@/components/income/goal-sheet';
 import { DatePickerSheet } from '@/components/schedule/date-picker-sheet';
 import { BottomBar, PrimaryButton, SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MonthView, Notice, useTask } from '@/components/month-ui';
+import { MonthView, Notice, useFormTask } from '@/components/month-ui';
+import type { GoalView, List } from '@/types/finance';
 import { requestPreview, save as persist, type Snapshot } from '@/data/month-store';
 import { goalSummary } from '@/data/goal-store';
 import {
@@ -33,12 +34,12 @@ import { formatNumber, won } from '@/utils/format';
 // [입력] 추가 수입
 // ---------------------------------------------------------------------------
 export default function AddIncomeScreen() {
-  return <MonthView>{(snapshot) => <IncomeForm key={snapshot.home.version} snapshot={snapshot} />}</MonthView>;
-}
-function IncomeForm({ snapshot }: { snapshot: Snapshot }) {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  return <MonthView>{(snapshot) => <IncomeForm key={id ?? 'new'} id={id} snapshot={snapshot} />}</MonthView>;
+}
+function IncomeForm({ snapshot, id }: { snapshot: Snapshot; id?: string }) {
   const item = snapshot.finance.incomes.find((i) => i.incomeId === Number(id));
-  const { pending, error, run } = useTask();
+  const { pending, error, run } = useFormTask(snapshot.home.version);
   const TODAY = defaultDay(snapshot.month);
   const data = {
     defaultAmount: item?.amount ?? '', defaultCategory: item ? incomeLabels[item.category] : INCOME_CATEGORIES[0],
@@ -55,10 +56,11 @@ function IncomeForm({ snapshot }: { snapshot: Snapshot }) {
 
   const amount = Number(amountDigits || 0);
   const canSave = amount > 0 && name.trim().length > 0;
-  const [goalRows, setGoalRows] = useState(snapshot.finance.goals);
+  const [goalPage, setGoalPage] = useState<List<GoalView>>();
+  const goalRows = goalPage?.version === snapshot.home.version ? goalPage.items : snapshot.finance.goals;
   const openGoals = () => void run(async () => {
     const page = await requestPreview(snapshot, (api) => api.goals());
-    setGoalRows(page.items);
+    setGoalPage(page);
     setGoalSheetOpen(true);
   });
   const goals = goalRows.map((g) => ({
@@ -78,6 +80,7 @@ function IncomeForm({ snapshot }: { snapshot: Snapshot }) {
     const day = parseDotDate(date);
     if (!day?.startsWith(snapshot.month + '-')) throw new Error('선택한 월의 날짜를 입력해 주세요.');
     if (id && !item) throw new Error('이미 삭제된 수입이에요.');
+    if (goalId && !goal) throw new Error('연결할 목표를 다시 선택해 주세요.');
     const result = await persist(snapshot, (api, v) => api.saveIncome(v, {
       amount, category: incomeCode(category), name: name.trim(), date: day, goalId: goalId ? Number(goalId) : null,
     }, item?.incomeId));

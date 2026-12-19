@@ -1,6 +1,15 @@
 import type { Category, Plan } from '../types/api';
-import type { Fixed } from '../types/finance';
+import type { Finance, Fixed } from '../types/finance';
+import { shifted } from '../utils/date';
 import type { Snapshot } from './month-store';
+
+// 새 달에만 직전 계획을 읽는다. 공백 월을 건너뛰는 조회는 backend#60에서 제공할 예정이다.
+export async function previousFixed(month: string, read: (month: string) => Promise<Finance>) {
+  const prev = shifted(month, -1);
+  if (prev === month) return [];
+  const finance = await read(prev);
+  return finance.totals ? finance.fixedExpenses : [];
+}
 
 export function planTotals(plan: Plan, { finance, home, events }: Snapshot, fixed = finance.fixedExpenses) {
   const totals = finance.totals;
@@ -28,7 +37,7 @@ export function planTotals(plan: Plan, { finance, home, events }: Snapshot, fixe
   let budget = 0;
   let over = 0;
   for (const key of Object.keys(plan.budget) as Category[]) {
-    const variable = Math.max(0, plan.budget[key] - (included[key] ?? 0));
+    const variable = Math.max(0, (plan.budget[key] ?? 0) - (included[key] ?? 0));
     budget += variable;
     over += Math.max(0, (used[key] ?? 0) - variable);
   }

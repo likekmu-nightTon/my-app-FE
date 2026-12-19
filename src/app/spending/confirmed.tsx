@@ -46,7 +46,7 @@ function Receipt({ snapshot }: { snapshot: Snapshot }) {
     .map((k) => ({
       label: labels[k],
       before: won(previous?.budget[k] ?? 0),
-      after: won(plan.budget[k]),
+      after: won(plan.budget[k] ?? 0),
     }));
   if (settlement)
     changes.unshift({

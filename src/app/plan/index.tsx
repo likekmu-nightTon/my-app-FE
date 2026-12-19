@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
@@ -10,8 +10,8 @@ import { BottomBar, SCREEN_PADDING, ScreenHeader, goHome } from '@/components/sc
 import { Colors } from '@/constants/colors';
 import { SetupSheet, type Section } from '@/components/plan/setup-sheet';
 import { MonthView, Notice, useTask } from '@/components/month-ui';
-import { requestPreview, save as persist, type Snapshot } from '@/data/month-store';
-import { planTotals } from '@/data/plan-store';
+import { apiFor, requestPreview, save as persist, type Snapshot } from '@/data/month-store';
+import { planTotals, previousFixed } from '@/data/plan-store';
 import { savingsData } from '@/data/month-views';
 import { categories, type Category as CategoryKey, type Plan } from '@/types/api';
 import { choose } from '@/utils/actions';
@@ -19,9 +19,9 @@ import { todayKey } from '@/utils/date';
 import { scheduleLabel } from '@/utils/plan';
 import type { FixedCycle } from '@/data/plan-mock';
 import type { Fixed } from '@/types/finance';
-import { labels, blankPlan, editablePlan } from '@/utils/category';
+import { labels, blankPlan, editCategory } from '@/utils/category';
 import { formatNumber, won } from '@/utils/format';
-type VariableMeta = { key: CategoryKey; name: string; lastMonth: number; spent: number; recommended?: number };
+type VariableMeta = { key: CategoryKey; name: string; lastMonth: number; recommended?: number };
 
 // ---------------------------------------------------------------------------
 // [계획] 이번 달 지출 계획
@@ -34,11 +34,14 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
   const params = useLocalSearchParams<{ edit?: string; reduce?: string; version?: string }>();
   const [base, setBase] = useState(snapshot);
   const [draft, setDraft] = useState<Plan>(() => {
-    const plan = base.home.plan ? editablePlan(base.home.plan) : blankPlan();
+    const plan = base.home.plan ?? blankPlan();
     if (!params.reduce || Number(params.version) !== base.home.version) return plan;
     const budget = { ...plan.budget };
-    for (const tip of savingsData(base).tips)
-      if (params.reduce.split(',').includes(tip.category)) budget[tip.category] -= tip.amount;
+    const selected = params.reduce.split(',');
+    for (const tip of savingsData(base).tips) {
+      const amount = budget[tip.category];
+      if (amount !== undefined && selected.includes(tip.category)) budget[tip.category] = amount - tip.amount;
+    }
     return { ...plan, budget };
   });
   const [section, open] = useState<Section | null>(
@@ -47,12 +50,24 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
   const [recommended, suggest] = useState<Plan['budget']>();
   const { pending, error, run } = useTask();
   const stale = base.home.version !== snapshot.home.version;
-  const totals = planTotals(draft, base);
-  const dirty = !base.home.plan || JSON.stringify(draft) !== JSON.stringify(editablePlan(base.home.plan));
+  const [carry, setCarry] = useState<{ items: Fixed[]; error?: string }>();
+  const needsCarry = !base.home.plan && !base.finance.fixedExpenses.length;
+  useEffect(() => {
+    if (!needsCarry) return;
+    let active = true;
+    void previousFixed(base.month, (month) => apiFor(month).finance()).then(
+      (items) => { if (active) setCarry({ items }); },
+      () => { if (active) setCarry({ items: [], error: '이월 고정비를 확인하지 못했어요. 저장 후 여유 금액을 확인해 주세요.' }); }
+    );
+    return () => { active = false; };
+  }, [needsCarry, base.month]);
+  const fixedExpenses = needsCarry ? carry?.items ?? [] : base.finance.fixedExpenses;
+  const totals = planTotals(draft, base, fixedExpenses);
+  const dirty = !base.home.plan || JSON.stringify(draft) !== JSON.stringify(base.home.plan);
   // 고정비·자동 저축을 저장하면 최신 합계를 표시하되, 다른 곳에서 변경한 경우 작성 중인 계획은 유지한다.
   if (stale && !dirty) {
     setBase(snapshot);
-    setDraft(snapshot.home.plan ? editablePlan(snapshot.home.plan) : blankPlan());
+    setDraft(snapshot.home.plan ?? blankPlan());
     suggest(undefined);
   }
   const auto = base.finance.autoSaving;
@@ -100,14 +115,13 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
   const variableMeta: VariableMeta[] = categories.map((key) => ({
     key,
     name: labels[key],
-    lastMonth: draft.last[key],
+    lastMonth: draft.last[key] ?? 0,
     recommended: recommended?.[key],
-    spent: base.home.categories.find((c) => c.category === key)?.spent ?? 0,
   }));
   const sheetItem = variableMeta.find((m) => m.key === sheetKey) ?? null;
-  const sheetCurrent = sheetKey ? draft.budget[sheetKey] : 0;
+  const sheetCurrent = sheetKey ? draft.budget[sheetKey] ?? 0 : 0;
   const setVariableAmount = (key: CategoryKey, amount: number) =>
-    setDraft({ ...draft, budget: { ...draft.budget, [key]: Math.max(0, amount) } });
+    setDraft(editCategory(draft, key, { budget: Math.max(0, amount) }));
   const openSheet = (key: CategoryKey) => {
     setSheetKey(key);
     setSheetOpen(true);
@@ -116,12 +130,12 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
     void run(async () => {
       if (stale) {
         setBase(snapshot);
-        setDraft(snapshot.home.plan ? editablePlan(snapshot.home.plan) : blankPlan());
+        setDraft(snapshot.home.plan ?? blankPlan());
         suggest(undefined);
         return;
       }
       if (primary && !draft.goal) {
-        const { goal: _goal, ...original } = editablePlan(base.home.plan!);
+        const { goal: _goal, ...original } = base.home.plan!;
         const { goal: _next, ...next } = draft;
         if (JSON.stringify(original) !== JSON.stringify(next))
           throw new Error('목표 삭제는 다른 계획 변경과 따로 저장해 주세요.');
@@ -152,7 +166,7 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
               key={meta.key}
               meta={meta}
               setVariableAmount={setVariableAmount}
-              amount={draft.budget[meta.key]}
+              amount={draft.budget[meta.key] ?? 0}
               onOpen={() => openSheet(meta.key)}
             />
           ))}
@@ -165,10 +179,11 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
           </Pressable>
         </View>
         <View style={[styles.card, styles.fixedCard]}>
-          {!base.finance.fixedExpenses.length && <Text style={styles.fixedDesc}>등록한 고정 지출이 없어요.</Text>}
-          {base.finance.fixedExpenses.map((item, i) => (
+          {!fixedExpenses.length && <Text style={styles.fixedDesc}>등록한 고정 지출이 없어요.</Text>}
+          {fixedExpenses.map((item, i) => (
             <Pressable key={item.fixedId} style={[styles.fixedRow, i > 0 && styles.fixedRowDivider]}
-              accessibilityRole="button" accessibilityHint="눌러서 수정, 길게 눌러 삭제"
+              disabled={!base.home.plan}
+              accessibilityRole="button" accessibilityHint={base.home.plan ? '눌러서 수정, 길게 눌러 삭제' : '계획 저장 후 수정 가능'}
               onPress={() => openFixed(item)} onLongPress={() => removeFixed(item)}>
               <View style={styles.flex}>
                 <Text style={styles.fixedName}>{item.name}</Text>
@@ -206,10 +221,10 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
       </ScrollView>
 
       <BottomBar>
-        <Notice text={error} />
+        <Notice text={error || (needsCarry ? carry?.error : undefined)} />
         <PlanButton
           label={stale ? '최신 계획 불러오기 (작성 내용 초기화)' : '이 계획 저장하기'}
-          disabled={pending || (!dirty && !stale)}
+          disabled={pending || (needsCarry && !carry) || (!dirty && !stale)}
           onPress={save}
         />
       </BottomBar>
@@ -233,6 +248,9 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
         item={sheetItem}
         current={sheetCurrent}
         spare={totals.spare}
+        spareAfter={(amount) => sheetKey
+          ? planTotals(editCategory(draft, sheetKey, { budget: amount }), base, fixedExpenses).spare
+          : totals.spare}
         onClose={() => setSheetOpen(false)}
         onApply={(amount) => {
           if (sheetKey) setVariableAmount(sheetKey, amount);

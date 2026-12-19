@@ -17,8 +17,10 @@ export const priorities: Record<Priority, string> = {
   INCREASE: '늘리기',
 };
 export const incomeNames = { allowance: '용돈', partTime: '아르바이트비', other: '기타 수입' };
+// 직접 입력도 예시 계획처럼 시작한다. 약속 예산을 설정하기 전에는 월 여유 금액을 쓴다.
 function fill<T>(value: T) {
-  return Object.fromEntries(categories.map((k) => [k, value])) as Record<Category, T>;
+  const keys = categories.filter((k) => k !== 'SOCIAL');
+  return Object.fromEntries(keys.map((k) => [k, value])) as Record<(typeof keys)[number], T>;
 }
 export function blankPlan(): Plan {
   return {
@@ -32,9 +34,12 @@ export function blankPlan(): Plan {
 
 export const eventLabels = { SOCIAL: labels.SOCIAL, FOOD: labels.FOOD, SHOPPING: '쇼핑 · 꾸밈', HOBBY: labels.HOBBY, OTHER: '기타' };
 
-// 기존 7개 항목 계획도 입력 화면에서 두 분류를 독립적으로 편집할 수 있다.
-export function editablePlan(plan: Plan): Plan {
-  const empty = blankPlan();
-  return { ...plan, last: { ...empty.last, ...plan.last }, priority: { ...empty.priority, ...plan.priority },
-    budget: { ...empty.budget, ...plan.budget } };
+// 편집한 항목만 세 필드에 함께 추가한다. 직접 입력한 0원도 유효한 예산이다.
+export function editCategory(plan: Plan, key: Category, change: { last?: number; priority?: Priority; budget?: number }): Plan {
+  return {
+    ...plan,
+    last: { ...plan.last, [key]: change.last ?? plan.last[key] ?? 0 },
+    priority: { ...plan.priority, [key]: change.priority ?? plan.priority[key] ?? 'KEEP' },
+    budget: { ...plan.budget, [key]: change.budget ?? plan.budget[key] ?? 0 },
+  };
 }

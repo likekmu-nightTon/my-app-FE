@@ -4,7 +4,7 @@ import { BottomSheet } from '@/components/bottom-sheet';
 import { Action, Amount, DateField, Notice, ui, useTask } from '@/components/month-ui';
 import { PlanButton } from './plan-button';
 import { apiFor } from '@/data/month-store';
-import { editablePlan, labels, priorities, incomeNames } from '@/utils/category';
+import { editCategory, labels, priorities, incomeNames } from '@/utils/category';
 import { defaultDay } from '@/utils/date';
 import { categories, type Goal, type Plan, type Priority } from '@/types/api';
 
@@ -52,7 +52,7 @@ export function SetupSheet({ month, value, section, onClose, onApply }: Props) {
                   setConfirm(true);
                   return;
                 }
-                void run(async () => onApply(editablePlan(await apiFor(month).sample())));
+                void run(async () => onApply(await apiFor(month).sample()));
               }}
             />
             <Action label="예산 직접 입력" onPress={() => onApply(draft)} />
@@ -135,18 +135,18 @@ export function SetupSheet({ month, value, section, onClose, onApply }: Props) {
               <View key={k} style={ui.gap}>
                 <Amount
                   label={labels[k]}
-                  value={draft.last[k]}
-                  onChange={(n) => setDraft({ ...draft, last: { ...draft.last, [k]: n } })}
+                  value={draft.last[k] ?? 0}
+                  onChange={(last) => setDraft(editCategory(draft, k, { last }))}
                 />
                 <View style={ui.wrap}>
                   {(Object.keys(priorities) as Priority[]).map((p) => (
                     <Pressable
                       key={p}
                       accessibilityRole="radio"
-                      accessibilityState={{ checked: draft.priority[k] === p }}
-                      style={[ui.chip, draft.priority[k] === p && ui.active]}
-                      onPress={() => setDraft({ ...draft, priority: { ...draft.priority, [k]: p } })}>
-                      <Text style={[ui.label, draft.priority[k] === p && ui.white]}>{priorities[p]}</Text>
+                      accessibilityState={{ checked: (draft.priority[k] ?? 'KEEP') === p }}
+                      style={[ui.chip, (draft.priority[k] ?? 'KEEP') === p && ui.active]}
+                      onPress={() => setDraft(editCategory(draft, k, { priority: p }))}>
+                      <Text style={[ui.label, (draft.priority[k] ?? 'KEEP') === p && ui.white]}>{priorities[p]}</Text>
                     </Pressable>
                   ))}
                 </View>
