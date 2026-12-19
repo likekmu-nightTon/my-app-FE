@@ -29,4 +29,7 @@ export const Colors = {
   dashed: '#C4C9D0',
   successSoft: '#ECF1FE',
   dangerCircle: '#FDEEE7',
+  // 캘린더 화면
+  syncDot: '#1E9E4A',
+  pastDot: '#C9CDD3',
 } as const;

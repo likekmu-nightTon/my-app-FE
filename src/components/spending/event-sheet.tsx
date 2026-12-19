@@ -1,9 +1,9 @@
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useState } from 'react';
 
+import { BottomSheet } from '@/components/bottom-sheet';
 import { Icon } from '@/components/icon';
-import { PrimaryButton, RadioCard, SCREEN_PADDING } from '@/components/schedule/parts';
+import { PrimaryButton, RadioCard } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
 import { MOCK_SPENDING_FORM, NO_EVENT_ID } from '@/data/spending-mock';
 import { won } from '@/utils/format';
@@ -23,7 +23,6 @@ type Props = {
 
 /** [시트] 연결할 일정. 기본 Modal로 아래에서 올라온다. */
 export function EventSheet({ visible, linkedEventId, amount, onClose, onConfirm }: Props) {
-  const insets = useSafeAreaInsets();
   const initial = linkedEventId ?? data.todayEventId;
   const [draft, setDraft] = useState(initial);
 
@@ -42,81 +41,52 @@ export function EventSheet({ visible, linkedEventId, amount, onClose, onConfirm 
       : `예상 ${won(selectedEvent.expected)}과 비교해서 실제 지출 ${won(amount)}으로 기록해요.`;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.root}>
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="닫기" />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}>
-          <View style={styles.handle} />
-          <View style={styles.header}>
-            <View style={styles.headerText}>
-              <Text style={styles.title}>연결할 일정</Text>
-              <Text style={styles.source}>{data.calendarSource}</Text>
-            </View>
-            <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="닫기">
-              <Icon name={{ ios: 'xmark', android: 'close' }} size={20} color={Colors.text} />
-            </Pressable>
-          </View>
-
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
-            <RadioCard
-              selected={draft === NO_EVENT_ID}
-              title="선택 안 함"
-              description="일정 없이 지출만 기록해요"
-              onPress={() => setDraft(NO_EVENT_ID)}
-            />
-            {data.events.map((e) => (
-              <RadioCard
-                key={e.id}
-                selected={draft === e.id}
-                title={e.title}
-                description={e.when}
-                trailing={e.expected == null ? '예상 미입력' : `예상 ${won(e.expected)}`}
-                onPress={() => setDraft(e.id)}
-              />
-            ))}
-            {notice && (
-              <View style={styles.notice}>
-                <Text style={styles.noticeText}>{notice}</Text>
-              </View>
-            )}
-          </ScrollView>
-
-          <View style={styles.button}>
-            <PrimaryButton
-              label="이 일정에 연결하기"
-              onPress={() => onConfirm(draft === NO_EVENT_ID ? null : draft)}
-            />
-          </View>
+    <BottomSheet visible={visible} onClose={onClose}>
+      <View style={styles.header}>
+        <View style={styles.headerText}>
+          <Text style={styles.title}>연결할 일정</Text>
+          <Text style={styles.source}>{data.calendarSource}</Text>
         </View>
+        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="닫기">
+          <Icon name={{ ios: 'xmark', android: 'close' }} size={20} color={Colors.text} />
+        </Pressable>
       </View>
-    </Modal>
+
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+        <RadioCard
+          selected={draft === NO_EVENT_ID}
+          title="선택 안 함"
+          description="일정 없이 지출만 기록해요"
+          onPress={() => setDraft(NO_EVENT_ID)}
+        />
+        {data.events.map((e) => (
+          <RadioCard
+            key={e.id}
+            selected={draft === e.id}
+            title={e.title}
+            description={e.when}
+            trailing={e.expected == null ? '예상 미입력' : `예상 ${won(e.expected)}`}
+            onPress={() => setDraft(e.id)}
+          />
+        ))}
+        {notice && (
+          <View style={styles.notice}>
+            <Text style={styles.noticeText}>{notice}</Text>
+          </View>
+        )}
+      </ScrollView>
+
+      <View style={styles.button}>
+        <PrimaryButton
+          label="이 일정에 연결하기"
+          onPress={() => onConfirm(draft === NO_EVENT_ID ? null : draft)}
+        />
+      </View>
+    </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  backdrop: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-  },
-  sheet: {
-    maxHeight: '90%',
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: SCREEN_PADDING,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.border,
-    marginTop: 10,
-  },
   header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
