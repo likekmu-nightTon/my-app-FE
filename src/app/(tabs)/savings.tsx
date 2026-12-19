@@ -1,8 +1,22 @@
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type ColorValue } from 'react-native';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type ColorValue,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Icon } from '@/components/icon';
 import { ProgressBar } from '@/components/progress-bar';
+import { FAB_LIFT } from '@/components/tab-bar';
 import { Colors } from '@/constants/colors';
 import {
   MOCK_SAVINGS,
@@ -24,6 +38,8 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'compare', label: '지난달과 비교' },
   { key: 'category', label: '카테고리별' },
 ];
+
+const TIPS_PAGE = TABS.findIndex((t) => t.key === 'tips');
 
 const SEGMENT_COLORS: Record<SummarySegmentTone, ColorValue> = {
   white: Colors.surface,
@@ -64,9 +80,16 @@ const firstWord = (name: string) => name.split(' · ')[0];
 // ---------------------------------------------------------------------------
 export default function SavingsScreen() {
   const insets = useSafeAreaInsets();
+  const { width: pageWidth } = useWindowDimensions();
   const data = MOCK_SAVINGS;
-  const [tab, setTab] = useState<TabKey>('tips');
-  const [applied, setApplied] = useState<Set<string>>(() => new Set());
+
+  const [pageIndex, setPageIndex] = useState(TIPS_PAGE);
+  const [pageHeights, setPageHeights] = useState<number[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+
+  const pagerRef = useRef<ScrollViewInstance>(null);
+  /** 탭 이름을 눌러 스크롤 중일 때의 목표 페이지. 지나가는 중간 페이지로 탭이 깜빡이지 않도록 */
+  const scrollTargetRef = useRef<number | null>(null);
 
   const categoryByKey = useMemo(() => {
     const map = {} as Record<CategoryKey, BudgetCategory>;
@@ -76,7 +99,60 @@ export default function SavingsScreen() {
 
   const totalSavings = data.tips.reduce((sum, t) => sum + t.amount, 0);
 
-  const applyTip = (id: string) => setApplied((prev) => new Set(prev).add(id));
+  const goToPage = (index: number) => {
+    scrollTargetRef.current = index;
+    setPageIndex(index);
+    pagerRef.current?.scrollTo({ x: index * pageWidth, animated: true });
+  };
+
+  const handlePagerScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const index = Math.round(e.nativeEvent.contentOffset.x / pageWidth);
+    const target = scrollTargetRef.current;
+    if (target !== null) {
+      if (index !== target) return;
+      scrollTargetRef.current = null;
+    }
+    if (index !== pageIndex && index >= 0 && index < TABS.length) setPageIndex(index);
+  };
+
+  const handlePageLayout = (index: number, height: number) =>
+    setPageHeights((prev) => {
+      if (prev[index] === height) return prev;
+      const next = [...prev];
+      next[index] = height;
+      return next;
+    });
+
+  const toggleTip = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const applySelected = () => {
+    const tips = data.tips.filter((t) => selected.has(t.id));
+    console.log('[savings] 계획에 적용', tips);
+    Alert.alert(`방안 ${tips.length}개를 계획에 적용했어요`, undefined, [
+      { text: '확인', onPress: () => setSelected(new Set()) },
+    ]);
+  };
+
+  const showApplyButton = pageIndex === TIPS_PAGE && selected.size > 0;
+
+  const pages: Record<TabKey, ReactNode> = {
+    tips: <TipsTab tips={data.tips} categoryByKey={categoryByKey} selected={selected} onToggle={toggleTip} />,
+    compare: <CompareTab rows={data.comparison} categoryByKey={categoryByKey} />,
+    category: (
+      <CategoryTab
+        categories={data.categories}
+        tips={data.tips}
+        remainingDays={data.remainingDays}
+        onPressTips={() => goToPage(TIPS_PAGE)}
+      />
+    ),
+  };
 
   return (
     <View style={styles.screen}>
@@ -90,25 +166,47 @@ export default function SavingsScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, showApplyButton && styles.scrollContentWithButton]}
+        directionalLockEnabled
         showsVerticalScrollIndicator={false}>
         <SummaryCard total={totalSavings} summary={data.summary} />
 
-        <SegmentTabs value={tab} onChange={setTab} />
+        <SegmentTabs value={TABS[pageIndex].key} onChange={(key) => goToPage(TABS.findIndex((t) => t.key === key))} />
 
-        {tab === 'tips' && (
-          <TipsTab tips={data.tips} categoryByKey={categoryByKey} applied={applied} onApply={applyTip} />
-        )}
-        {tab === 'compare' && <CompareTab rows={data.comparison} categoryByKey={categoryByKey} />}
-        {tab === 'category' && (
-          <CategoryTab
-            categories={data.categories}
-            tips={data.tips}
-            remainingDays={data.remainingDays}
-            onPressTips={() => setTab('tips')}
-          />
-        )}
+        {/* 가로 페이저: 화면 전체 폭으로 펼치고 각 페이지가 좌우 여백을 갖는다.
+            높이는 현재 페이지의 높이에 맞춘다(측정 전에는 내용 높이 그대로). */}
+        <ScrollView
+          ref={pagerRef}
+          horizontal
+          pagingEnabled
+          directionalLockEnabled
+          nestedScrollEnabled
+          showsHorizontalScrollIndicator={false}
+          contentOffset={{ x: TIPS_PAGE * pageWidth, y: 0 }}
+          onScroll={handlePagerScroll}
+          onScrollBeginDrag={() => (scrollTargetRef.current = null)}
+          scrollEventThrottle={16}
+          style={[styles.pager, { height: pageHeights[pageIndex] }]}
+          contentContainerStyle={styles.pagerContent}>
+          {TABS.map((t, i) => (
+            <View
+              key={t.key}
+              style={[styles.page, { width: pageWidth }]}
+              onLayout={(e) => handlePageLayout(i, e.nativeEvent.layout.height)}>
+              {pages[t.key]}
+            </View>
+          ))}
+        </ScrollView>
       </ScrollView>
+
+      {showApplyButton && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={applySelected}
+          style={({ pressed }) => [styles.applyBar, pressed && styles.applyBarPressed]}>
+          <Text style={styles.applyBarText}>방안 {selected.size}개 계획에 적용하기</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -166,39 +264,39 @@ function SegmentTabs({ value, onChange }: { value: TabKey; onChange: (key: TabKe
 function TipsTab({
   tips,
   categoryByKey,
-  applied,
-  onApply,
+  selected,
+  onToggle,
 }: {
   tips: SavingTip[];
   categoryByKey: Record<CategoryKey, BudgetCategory>;
-  applied: Set<string>;
-  onApply: (id: string) => void;
+  selected: Set<string>;
+  onToggle: (id: string) => void;
 }) {
   return (
     <View style={styles.list}>
       {tips.map((tip) => {
-        const isApplied = applied.has(tip.id);
+        const checked = selected.has(tip.id);
         return (
-          <View key={tip.id} style={styles.card}>
-            <View style={styles.tag}>
-              <Text style={styles.tagText}>{categoryByKey[tip.category].shortName}</Text>
+          <Pressable
+            key={tip.id}
+            onPress={() => onToggle(tip.id)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked }}
+            style={[styles.card, styles.tipCard, checked && styles.tipCardSelected]}>
+            <View style={styles.tipTopRow}>
+              <View style={styles.tag}>
+                <Text style={styles.tagText}>{categoryByKey[tip.category].shortName}</Text>
+              </View>
+              <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
+                {checked && <Icon name={{ ios: 'checkmark', android: 'check' }} size={14} color={Colors.surface} />}
+              </View>
             </View>
             <View style={styles.tipTitleRow}>
               <Text style={styles.tipTitle}>{tip.title}</Text>
               <Text style={styles.tipAmount}>-{formatNumber(tip.amount)}</Text>
             </View>
             <Text style={styles.tipDesc}>{tip.description}</Text>
-            <Pressable
-              disabled={isApplied}
-              onPress={() => onApply(tip.id)}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: isApplied }}
-              style={[styles.applyButton, isApplied && styles.applyButtonDone]}>
-              <Text style={[styles.applyText, isApplied && styles.applyTextDone]}>
-                {isApplied ? '적용됨' : '계획에 적용'}
-              </Text>
-            </Pressable>
-          </View>
+          </Pressable>
         );
       })}
     </View>
@@ -230,7 +328,7 @@ function CompareTab({
     <View>
       <View style={styles.compareSummaryRow}>
         <CompareSummary label="더 쓰는 곳" count={up.length} color={Colors.danger} names={up.map((i) => firstWord(i.name))} />
-        <CompareSummary label="잘 참는 곳" count={down.length} color={Colors.primary} names={down.map((i) => firstWord(i.name))} />
+        <CompareSummary label="덜 쓰는 곳" count={down.length} color={Colors.primary} names={down.map((i) => firstWord(i.name))} />
       </View>
 
       <Text style={styles.compareCaption}>지금 속도로 월말까지 쓰면 예상되는 금액</Text>
@@ -240,8 +338,12 @@ function CompareTab({
           <Text style={styles.legendText}>지난달</Text>
         </View>
         <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: Colors.warningBar }]} />
+          <Text style={styles.legendText}>더 쓰는 곳</Text>
+        </View>
+        <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: Colors.primary }]} />
-          <Text style={styles.legendText}>이번 달 예상</Text>
+          <Text style={styles.legendText}>덜 쓰는 곳</Text>
         </View>
       </View>
 
@@ -389,6 +491,11 @@ function CategoryTab({
 // ---------------------------------------------------------------------------
 const H_PADDING = 20;
 const CARD_PADDING = 20;
+const TIP_BORDER = 2;
+const APPLY_BAR_HEIGHT = 56;
+/** 탭바 위로 튀어나온 + 버튼과 겹치지 않도록 */
+const APPLY_BAR_BOTTOM = FAB_LIFT + 12;
+const SCROLL_BOTTOM = 48;
 
 const styles = StyleSheet.create({
   screen: {
@@ -423,7 +530,21 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: H_PADDING,
     paddingTop: 4,
-    paddingBottom: 48, // 하단 탭바의 + 버튼에 가리지 않도록
+    paddingBottom: SCROLL_BOTTOM, // 하단 탭바의 + 버튼에 가리지 않도록
+  },
+  scrollContentWithButton: {
+    paddingBottom: APPLY_BAR_BOTTOM + APPLY_BAR_HEIGHT + 20,
+  },
+
+  // horizontal pager (좌우 여백을 상쇄해 화면 전체 폭으로)
+  pager: {
+    marginHorizontal: -H_PADDING,
+  },
+  pagerContent: {
+    alignItems: 'flex-start', // 페이지가 가장 긴 페이지 높이로 늘어나지 않도록
+  },
+  page: {
+    paddingHorizontal: H_PADDING,
   },
 
   // summary card
@@ -539,30 +660,60 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: Colors.textSecondary,
   },
-  applyButton: {
-    alignSelf: 'flex-end',
-    marginTop: 14,
-    minWidth: 98,
-    height: 36,
-    paddingHorizontal: 14,
+  tipCard: {
+    // 선택 시 테두리 두께만큼 내용이 밀리지 않도록 항상 투명 테두리를 둔다
+    borderWidth: TIP_BORDER,
+    borderColor: 'transparent',
+    padding: CARD_PADDING - TIP_BORDER,
+  },
+  tipCardSelected: {
+    backgroundColor: Colors.surface,
+    borderColor: Colors.primary,
+  },
+  tipTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 4,
   },
-  applyButtonDone: {
-    backgroundColor: Colors.divider,
-    borderColor: Colors.divider,
+  checkboxChecked: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
   },
-  applyText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.text,
+
+  // 하단 고정 적용 버튼
+  applyBar: {
+    position: 'absolute',
+    left: H_PADDING,
+    right: H_PADDING,
+    bottom: APPLY_BAR_BOTTOM,
+    height: APPLY_BAR_HEIGHT,
+    borderRadius: 18,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: Colors.primary,
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
-  applyTextDone: {
-    color: Colors.textSecondary,
+  applyBarPressed: {
+    opacity: 0.85,
+  },
+  applyBarText: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.surface,
   },
 
   // compare
