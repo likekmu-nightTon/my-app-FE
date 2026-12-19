@@ -1,0 +1,9 @@
+{
+  "buildCommand": "npx expo export -p web",
+  "outputDirectory": "dist",
+  "framework": null,
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "http://3.39.232.177:8080/api/:path*" },
+    { "source": "/:path*", "destination": "/index.html" }
+  ]
+}

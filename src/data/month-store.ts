@@ -43,6 +43,8 @@ export function useMonth() {
 export function apiFor(month: string) {
   const publicOrigin = process.env.EXPO_PUBLIC_API_URL;
   if (publicOrigin) return createApi(publicOrigin, month);
+  // 배포된 웹은 같은 사이트의 /api로 부르고, 호스팅이 백엔드로 전달한다.
+  if (!__DEV__ && Platform.OS === 'web') return createApi('', month);
   if (!__DEV__) throw new Error('API 서버 주소가 설정되지 않았어요.');
   // 비공개 주소는 개발 서버에만 두고 앱은 로컬 개발 서버에 요청한다.
   const port = Constants.expoConfig?.hostUri?.match(/:(\d+)$/)?.[1] || '8081';
