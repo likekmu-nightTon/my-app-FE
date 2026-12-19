@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
@@ -15,20 +15,20 @@ import { Icon } from '@/components/icon';
 import { DatePickerSheet } from '@/components/schedule/date-picker-sheet';
 import { BottomBar, CheckCard, PrimaryButton, SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { GOAL_CATEGORIES, NEW_GOAL_FORM, type GoalCategory } from '@/data/goal-mock';
-import { addGoal } from '@/data/goal-store';
-import { dateKey, formatDotDate, parseDateKey } from '@/utils/date';
+import { GOAL_CATEGORIES, goalLabels, goalCode, type GoalCategory } from '@/data/goal-mock';
+import { MonthView, Notice, useTask } from '@/components/month-ui';
+import { save, type Snapshot } from '@/data/month-store';
+import { savingsData } from '@/data/month-views';
+import { choose } from '@/utils/actions';
+import { dateKey, formatDotDate, parseDateKey, todayKey } from '@/utils/date';
 import { formatNumber, won } from '@/utils/format';
 import { newGoalNumbers } from '@/utils/goal';
 
-const data = NEW_GOAL_FORM;
-
-/** 오늘 다음 날부터 고를 수 있다 */
-const MIN_DATE = (() => {
-  const { year, month, day } = parseDateKey(data.today);
+function tomorrow(today: string) {
+  const { year, month, day } = parseDateKey(today);
   const d = new Date(year, month - 1, day + 1);
   return dateKey(d.getFullYear(), d.getMonth() + 1, d.getDate());
-})();
+}
 
 /** "60,000원" 입력칸 → 숫자만. 지우기로 "원"만 지워지면 숫자 한 자리를 지운 것으로 처리 */
 const nextDigits = (text: string, prevText: string, prevDigits: string) => {
@@ -41,6 +41,20 @@ const nextDigits = (text: string, prevText: string, prevDigits: string) => {
 // [새 목표] 새 목표 추가
 // ---------------------------------------------------------------------------
 export default function NewGoalScreen() {
+  return <MonthView>{(snapshot) => <GoalForm key={snapshot.home.version} snapshot={snapshot} />}</MonthView>;
+}
+function GoalForm({ snapshot }: { snapshot: Snapshot }) {
+  const { id, mode } = useLocalSearchParams<{ id?: string; mode?: string }>();
+  const item = snapshot.finance.goals.find((g) => g.goalId === Number(id));
+  const editing = !!item && mode === 'edit';
+  const funding = !!item && mode === 'deposit';
+  const { pending, error, run } = useTask();
+  const data = {
+    today: todayKey(), spare: Math.max(0, snapshot.home.summary!.available),
+    defaultName: item?.name ?? '', defaultCategory: item ? goalLabels[item.category] : GOAL_CATEGORIES[0],
+    defaultTarget: item?.targetAmount ?? '', defaultFromSpare: '', defaultDate: item?.targetDate ?? null,
+    defaultSelectedCuts: [], cutOptions: savingsData(snapshot).tips,
+  };
   const [name, setName] = useState(data.defaultName);
   const [category, setCategory] = useState<GoalCategory>(data.defaultCategory);
   /** 숫자만 담는다 (콤마·"원" 없이) */
@@ -54,7 +68,7 @@ export default function NewGoalScreen() {
   const fromSpare = Number(spareDigits || 0);
   const cuts = data.cutOptions.filter((o) => selectedCuts.includes(o.id));
   const nums = newGoalNumbers({
-    target,
+    target: Math.max(0, target - (item?.savedAmount ?? 0)),
     fromSpare,
     cutTotal: cuts.reduce((s, c) => s + c.amount, 0),
     targetDate,
@@ -62,7 +76,7 @@ export default function NewGoalScreen() {
     spare: data.spare,
   });
   const overSpare = fromSpare > data.spare;
-  const canSubmit = name.trim().length > 0 && target > 0 && !overSpare;
+  const canSubmit = name.trim().length > 0 && target > 0 && !overSpare && (!funding || nums.contribute > 0);
 
   const targetText = targetDigits ? won(target) : '';
   const spareText = spareDigits ? won(fromSpare) : '';
@@ -70,12 +84,24 @@ export default function NewGoalScreen() {
   const toggleCut = (id: string) =>
     setSelectedCuts((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
-  const submit = () => {
-    const id = addGoal({ title: name.trim(), category, target, targetDate, fromSpare, cuts });
-    // 쌓인 화면을 닫고 목표 탭에서 새 목표를 선택 (id가 매번 새로워서 nonce 없이도 목표 탭이 변화를 감지한다)
+  const submit = () => void run(async () => {
+    if (id && (!item || (!editing && !funding))) throw new Error('목표를 다시 선택해 주세요.');
+    const input = { name: name.trim(), category: goalCode(category), targetAmount: target, targetDate };
+    const funds = { fromSpare, cuts: cuts.map((c) => ({ category: c.category, amount: c.amount, tipId: c.id })) };
+    const result = await save(snapshot, (api, v) => item
+      ? editing ? api.updateGoal(v, item.goalId, input) : api.deposit(v, item.goalId, funds)
+      : api.createGoal(v, { ...input, ...funds }));
     if (router.canDismiss()) router.dismissAll();
-    router.navigate({ pathname: '/goals', params: { goal: id } });
-  };
+    router.navigate({ pathname: '/goals', params: {
+      goal: String(result.targetId), nonce: String(Date.now()), created: item ? undefined : String(result.targetId),
+    } });
+  });
+  const remove = () => void run(async () => {
+    if (item && await choose(item.name + ' 목표를 삭제할까요?', ['삭제']) === 0) {
+      await save(snapshot, (api, v) => api.deleteGoal(v, item.goalId));
+      router.back();
+    }
+  });
 
   const dateHint =
     nums.months == null
@@ -86,7 +112,7 @@ export default function NewGoalScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="새 목표 추가" />
+      <ScreenHeader title={editing ? '목표 수정' : funding ? '추가 적립' : '새 목표 추가'} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
           style={styles.flex}
@@ -100,6 +126,7 @@ export default function NewGoalScreen() {
 
           <Field label="목표 이름">
             <TextInput
+              editable={!funding}
               value={name}
               onChangeText={setName}
               placeholder="목표 이름을 입력해 주세요"
@@ -116,6 +143,7 @@ export default function NewGoalScreen() {
                 return (
                   <Pressable
                     key={c}
+                    disabled={funding}
                     onPress={() => setCategory(c)}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on }}
@@ -129,6 +157,7 @@ export default function NewGoalScreen() {
 
           <Field label="목표 금액">
             <TextInput
+              editable={!funding}
               value={targetText}
               onChangeText={(t) => setTargetDigits(nextDigits(t, targetText, targetDigits))}
               keyboardType="number-pad"
@@ -142,6 +171,7 @@ export default function NewGoalScreen() {
             label="여유 금액에서 쓸 금액"
             right={<Text style={styles.spareBadge}>이번 달 여유 {won(data.spare)}</Text>}>
             <TextInput
+              editable={!editing}
               value={spareText}
               onChangeText={(t) => setSpareDigits(nextDigits(t, spareText, spareDigits))}
               keyboardType="number-pad"
@@ -158,6 +188,7 @@ export default function NewGoalScreen() {
 
           <Field label="목표 날짜 (선택)">
             <Pressable
+              disabled={funding}
               onPress={() => setDatePickerOpen(true)}
               accessibilityRole="button"
               accessibilityLabel={targetDate ? `목표 날짜 ${formatDotDate(targetDate)}, 변경` : '목표 날짜 선택'}
@@ -172,18 +203,18 @@ export default function NewGoalScreen() {
 
           <View style={styles.field}>
             <View>
-              <Text style={styles.label}>절감 방안 함께 고르기 (선택)</Text>
-              <Text style={styles.subLabel}>줄인 지출만큼 목표에 더 보탤 수 있어요</Text>
+              <Text style={styles.label}>{editing ? '목표 관리' : '절감 방안 함께 고르기 (선택)'}</Text>
+              <Text style={styles.subLabel} onPress={editing ? remove : undefined}>{editing ? '목표 삭제' : '줄인 지출만큼 목표에 더 보탤 수 있어요'}</Text>
             </View>
             <View style={styles.cuts}>
-              {data.cutOptions.map((o) => (
+              {!editing && data.cutOptions.map((o) => (
                 <CheckCard
                   key={o.id}
                   checked={selectedCuts.includes(o.id)}
                   title={o.title}
                   description={o.description}
                   amountText={`+${formatNumber(o.amount)}`}
-                  onPress={() => toggleCut(o.id)}
+                  onPress={() => !editing && toggleCut(o.id)}
                 />
               ))}
             </View>
@@ -201,13 +232,14 @@ export default function NewGoalScreen() {
       </KeyboardAvoidingView>
 
       <BottomBar>
-        <PrimaryButton label="새 목표 추가하기" onPress={submit} disabled={!canSubmit} />
+        <Notice text={error} />
+        <PrimaryButton label={editing ? '목표 수정' : funding ? '적립하기' : '새 목표 추가하기'} onPress={submit} disabled={!canSubmit || pending} />
       </BottomBar>
 
       <DatePickerSheet
         visible={datePickerOpen}
         value={targetDate ?? ''}
-        minDate={MIN_DATE}
+        minDate={tomorrow(data.today)}
         onClose={() => setDatePickerOpen(false)}
         onSelect={(key) => {
           setTargetDate(key);

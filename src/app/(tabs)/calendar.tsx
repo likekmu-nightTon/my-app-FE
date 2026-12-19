@@ -12,6 +12,7 @@ import type { CalendarEvent } from '@/data/calendar-mock';
 import { eventDots } from '@/data/calendar-store';
 import { loadMonth, type Snapshot } from '@/data/month-store';
 import { defaultDay, shifted, todayKey, parseDateKey } from '@/utils/date';
+import { eventLabels } from '@/utils/category';
 import { won } from '@/utils/format';
 
 export default function CalendarScreen() {
@@ -47,14 +48,14 @@ function Calendar({ snapshot }: { snapshot: Snapshot }) {
     id: String(e.eventId),
     date: e.date,
     title: e.title,
-    time: '',
-    category: 'social' as const,
+    time: e.startTime ?? '',
+    category: e.category && e.category !== 'OTHER' ? e.category.toLowerCase() as CalendarEvent['category'] : 'social' as const,
     amount: e.actualAmount ?? e.expectedAmount,
     settled: e.actualAmount !== null,
-    categoryLabel: e.actualAmount === null ? '미정산 · 예상 지출' : '정산 완료 · 실제 지출',
+    categoryLabel: [e.category && eventLabels[e.category], e.actualAmount !== null ? '정산 완료' : e.expectedAmount === null ? '예상 미입력' : '예상 지출'].filter(Boolean).join(' · '),
   }));
   const upcoming = events.filter((e) => e.date >= TODAY);
-  const expectedTotal = upcoming.reduce((s, e) => s + (e.settled ? 0 : e.amount), 0);
+  const expectedTotal = upcoming.reduce((s, e) => s + (e.settled ? 0 : e.amount ?? 0), 0);
   const neededCount = events.filter((e) => !e.settled && e.date < TODAY).length;
   const dayEvents = events.filter((e) => e.date === selected);
   const dayIsPast = selected < TODAY;
@@ -79,7 +80,8 @@ function Calendar({ snapshot }: { snapshot: Snapshot }) {
         <Text style={styles.headerTitle}>캘린더</Text>
         <View style={styles.syncPill}>
           <View style={styles.syncDot} />
-          <Text style={styles.syncText} numberOfLines={1}>
+          <Text style={styles.syncText} numberOfLines={1} accessibilityRole="button"
+            onPress={() => router.push({ pathname: '/schedule', params: { date: selected } })}>
             {snapshot.home.plan ? '이번 달 일정 ' + events.length + '개' : '계획 미설정'}
           </Text>
         </View>

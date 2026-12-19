@@ -19,7 +19,8 @@ import { ProgressBar } from '@/components/progress-bar';
 import { FAB_LIFT } from '@/components/tab-bar';
 import { Colors } from '@/constants/colors';
 import { MonthView } from '@/components/month-ui';
-import type { Snapshot } from '@/data/month-store';
+import { choose, reportError } from '@/utils/actions';
+import { requestPreview, save, type Snapshot } from '@/data/month-store';
 import { savingsData, type SavingTip, type MonthComparison, type BudgetCategory } from '@/data/month-views';
 import type { Category as CategoryKey } from '@/types/api';
 import type { SummarySegmentTone } from '@/data/mock';
@@ -93,6 +94,8 @@ function Savings({ snapshot }: { snapshot: Snapshot }) {
   const data = useMemo(() => savingsData(snapshot), [snapshot]);
 
   const params = useLocalSearchParams<SavingsParams>();
+  const target = params.goalId ? snapshot.finance.goals.find((g) => g.goalId === Number(params.goalId))
+    : snapshot.finance.goals.find((g) => g.primary);
   const paramPage = params.tab && TAB_PARAM[params.tab] ? TABS.findIndex((t) => t.key === TAB_PARAM[params.tab!]) : -1;
 
   const [initialPage] = useState(paramPage >= 0 ? paramPage : TIPS_PAGE);
@@ -160,12 +163,24 @@ function Savings({ snapshot }: { snapshot: Snapshot }) {
       return next;
     });
 
-  const applySelected = () => {
+  const applySelected = async () => {
     const tips = data.tips.filter((t) => selected.has(t.id));
-    router.push({
-      pathname: '/plan',
-      params: { reduce: tips.map((t) => t.category).join(','), version: snapshot.home.version },
-    });
+    if (!target) {
+      if (params.goalId) throw new Error('선택한 목표가 없어요. 다시 선택해 주세요.');
+      router.push({ pathname: '/plan', params: { reduce: tips.map((t) => t.category).join(','), version: snapshot.home.version } });
+      return;
+    }
+    const { items } = await requestPreview(snapshot, (api) => api.tips());
+    const cuts = items.filter((row) => selected.has(row.tipId));
+    if (cuts.length !== tips.length || cuts.some((row) => !tips.some((t) =>
+      t.id === row.tipId && t.category === row.category && t.amount === row.amount
+    ))) throw new Error('추천 방안이 달라졌어요. 금액을 다시 확인해 주세요.');
+    const amount = cuts.reduce((sum, t) => sum + t.amount, 0);
+    if (await choose(target.name + '에 ' + won(amount) + '을 적립할까요?', ['적용']) !== 0) return;
+    await save(snapshot, (api, v) => api.applyTips(v, target.goalId,
+      cuts.map(({ category, amount, tipId }) => ({ category, amount, tipId }))));
+    router.setParams({ goalId: undefined });
+    router.navigate({ pathname: '/goals', params: { goal: String(target.goalId), focus: 'plan', nonce: String(Date.now()) } });
   };
 
   const showApplyButton = pageIndex === TIPS_PAGE && selected.size > 0;
@@ -192,7 +207,7 @@ function Savings({ snapshot }: { snapshot: Snapshot }) {
         contentContainerStyle={[styles.scrollContent, showApplyButton && styles.scrollContentWithButton]}
         directionalLockEnabled
         showsVerticalScrollIndicator={false}>
-        <SummaryCard total={totalSavings} summary={data.summary} />
+        <SummaryCard total={totalSavings} summary={target ? { ...data.summary, goalTitle: target.name, travelBudget: target.savedAmount } : data.summary} />
 
         <SegmentTabs value={TABS[pageIndex].key} onChange={(key) => goToPage(TABS.findIndex((t) => t.key === key))} />
 
@@ -225,9 +240,9 @@ function Savings({ snapshot }: { snapshot: Snapshot }) {
       {showApplyButton && (
         <Pressable
           accessibilityRole="button"
-          onPress={applySelected}
+          onPress={() => void applySelected().catch(reportError)}
           style={({ pressed }) => [styles.applyBar, pressed && styles.applyBarPressed]}>
-          <Text style={styles.applyBarText}>방안 {selected.size}개 계획에서 확인하기</Text>
+          <Text style={styles.applyBarText}>방안 {selected.size}개 {target ? '적용하기' : '계획에서 확인하기'}</Text>
         </Pressable>
       )}
     </View>

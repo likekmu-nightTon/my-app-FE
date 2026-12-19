@@ -3,7 +3,8 @@ import type { Category, Option } from '../types/api';
 import { labels } from '../utils/category';
 import { todayKey, monthInfo } from '../utils/date';
 import { won } from '../utils/format';
-import type { GoalDetail, SummarySegmentTone } from './mock';
+import type { SummarySegmentTone } from './mock';
+import { planTotals } from './plan-store';
 
 export function remainingDays(month: string) {
   const [y, m] = month.split('-').map(Number);
@@ -13,11 +14,12 @@ export function remainingDays(month: string) {
 }
 
 export function budgets({ home }: Snapshot) {
-  return home.categories.map(({ category: key, spent }) => ({
+  return home.categories.map(({ category: key, spent, remaining, reserved = 0 }) => ({
     key,
     id: key,
     spent,
-    planned: home.plan?.budget[key] ?? 0,
+    remaining, reserved,
+    planned: spent + remaining + reserved,
     shortName: labels[key],
     name: labels[key],
   }));
@@ -27,19 +29,21 @@ export type SavingTip = { id: string; category: Category; title: string; amount:
 export type MonthComparison = { category: Category; lastMonth: number; projected: number };
 
 export function homeData(snapshot: Snapshot) {
-  const { home, items, month, events } = snapshot;
+  const { home, items, month } = snapshot;
   const { plan, summary } = home;
   const goal = plan?.goal;
+  const amounts = plan && planTotals(plan, snapshot);
   const remaining = remainingDays(month);
   const categories = budgets(snapshot);
-  const free = categories.reduce((s, c) => s + Math.max(0, c.planned - c.spent), 0);
+  const free = categories.reduce((s, c) => s + Math.max(0, c.remaining), 0);
   return {
     month: Number(month.slice(-2)),
     monthlyIncome: summary?.incomeTotal ?? 0,
     spare: summary?.available ?? 0,
     goal: {
+      id: snapshot.finance.goals.find((g) => g.primary)?.goalId,
       title: goal?.name ?? (plan ? '목표를 설정해 보세요' : '이번 달 계획을 세워 보세요'),
-      daysLeft: summary?.daysLeft ?? 0,
+      daysLeft: summary?.daysLeft ?? null,
       saved: goal?.savedAmount ?? 0,
       target: goal?.targetAmount ?? 0,
       current: summary?.currentRate ?? 0,
@@ -47,7 +51,7 @@ export function homeData(snapshot: Snapshot) {
     },
     spending: {
       spent: summary?.actualSpent ?? 0,
-      planned: (summary?.budgetTotal ?? 0) + events.reduce((s, e) => s + e.expectedAmount, 0),
+      planned: amounts ? amounts.budget + amounts.events + amounts.fixed : 0,
       caption: !plan
         ? '지출 계획을 눌러 월 수입과 예산을 설정하세요.'
         : home.warnings.length
@@ -72,29 +76,18 @@ export function homeData(snapshot: Snapshot) {
 }
 
 export function savingsData(snapshot: Snapshot) {
-  const { plan, summary } = snapshot.home;
+  const { summary } = snapshot.home;
   const categories = budgets(snapshot);
-  // 선택한 감액은 계획 편집 화면에서 확인하고 저장한다. 이미 쓴 금액은 감액하지 않는다.
-  const tips: SavingTip[] = categories.flatMap((c) => {
-    if (plan?.priority[c.key] !== 'REDUCE' || c.spent >= c.planned) return [];
-    const amount = Math.min(c.planned - c.spent, Math.max(10000, plan.last[c.key] - c.planned));
-    return [
-      {
-        id: c.id,
-        category: c.key,
-        title: c.name + ' 예산 줄이기',
-        amount,
-        description: '예산 ' + won(c.planned) + ' → ' + won(c.planned - amount) + ' · 현재 ' + won(c.spent) + ' 사용',
-      },
-    ];
-  });
+  const tips: SavingTip[] = snapshot.finance.tips.map(({ tipId, category, title, amount, maxAmount }) => ({
+    id: tipId, category, title, amount, description: labels[category] + ' · 남은 예산 ' + won(maxAmount) + ' 중 ' + won(amount) + ' 절약',
+  }));
   const tones: SummarySegmentTone[] = ['white', 'blue', 'orange', 'gray'];
   return {
     month: Number(snapshot.month.slice(-2)),
     remainingDays: remainingDays(snapshot.month),
     categories,
     tips,
-    comparison: categories.map((c) => ({ category: c.key, lastMonth: plan?.last[c.key] ?? 0, projected: c.spent })),
+    comparison: snapshot.comparison,
     summary: {
       goalTitle: '여유 금액',
       travelBudget: summary?.available ?? 0,
@@ -103,41 +96,6 @@ export function savingsData(snapshot: Snapshot) {
         ratio: tip.amount / Math.max(1, summary?.budgetTotal ?? 0),
       })),
     },
-  };
-}
-
-export function goalData(snapshot: Snapshot) {
-  const { home, month } = snapshot;
-  const goal = home.plan?.goal;
-  const { goal: card } = homeData(snapshot);
-  const monthlyPlanned = goal?.monthlySaving ?? 0;
-  const detail: GoalDetail = {
-    targetDate: goal?.targetDate ?? '',
-    dateLabel: goal?.targetDate ?? '목표 미설정',
-    monthlyPlanned,
-    footer: 'monthlyPlanned',
-    projection: {
-      badge: { text: '예상 ' + card.projected + '%', tone: 'blue' },
-      rows: [
-        { label: '현재', amount: card.saved, ratio: card.current / 100, tone: 'dark' },
-        { label: '저축 후', amount: card.saved + monthlyPlanned, ratio: card.projected / 100, tone: 'blue' },
-      ],
-      note: [{ text: '목표까지 ' + won(Math.max(0, card.target - card.saved - monthlyPlanned)) + ' 남아요.' }],
-    },
-    savingPlan: {
-      headline: [{ text: '예상 달성률 ' + card.projected + '%', tone: 'blue' }],
-      rows: [
-        { label: '모은 금액', from: card.saved, to: card.saved + monthlyPlanned, toBlue: true },
-        { label: '달성률', from: card.current + '%', to: card.projected + '%', toBlue: true },
-      ],
-    },
-    records: goal ? [{ id: month, title: goal.name, date: month + ' 예정', amount: monthlyPlanned }] : [],
-  };
-  return {
-    defaultId: month,
-    chipIds: [month],
-    goals: [{ ...card, id: month, isMain: true }],
-    details: { [month]: detail },
   };
 }
 

@@ -23,7 +23,7 @@ export default function ChangedPlanScreen() {
     .map((k) => ({ label: labels[k], before: budget[k], after: budget[k] + (option.budgetDelta[k] ?? 0) }));
   const saving = (target?.monthlySaving ?? 0) + option.savingDelta;
   if (option.savingDelta) changes.push({ label: '월 저축', before: target?.monthlySaving ?? 0, after: saving });
-  const amount = change.expectedAmount + option.expectedDelta;
+  const amount = (change.expectedAmount ?? 0) + option.expectedDelta;
   const old = change.action === 'UPDATE' ? base.events.find((e) => e.eventId === change.eventId) : null;
   changes.push({ label: change.title, before: old?.expectedAmount ?? 0, after: amount });
   const events = [
@@ -89,7 +89,7 @@ export default function ChangedPlanScreen() {
                   {[e.date, e.title].filter(Boolean).join(' ')}
                 </Text>
                 {e.amount != null ? (
-                  <Text style={styles.eventAmount}>{won(e.amount)}</Text>
+                  <Text style={styles.eventAmount}>{e.amount === null ? '미입력' : won(e.amount)}</Text>
                 ) : (
                   <Text style={styles.eventEmpty}>미입력</Text>
                 )}
@@ -111,7 +111,7 @@ export default function ChangedPlanScreen() {
         <View style={styles.darkCard}>
           <View style={styles.goalHeader}>
             <Text style={styles.goalTitle}>
-              {goal.name} {target ? dDay(base.home.summary?.daysLeft ?? 0) : ''}
+              {goal.name} {target && base.home.summary?.daysLeft != null ? dDay(base.home.summary.daysLeft) : ''}
             </Text>
             <Text style={styles.goalTarget}>목표 {won(goal.target)}</Text>
           </View>

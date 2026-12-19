@@ -15,6 +15,7 @@ import {
 import { Colors } from '@/constants/colors';
 import { MonthView, Page, Action } from '@/components/month-ui';
 import type { Snapshot } from '@/data/month-store';
+import { fundingOptions } from '@/data/adjustments';
 import { remainingDays } from '@/data/month-views';
 import { labels } from '@/utils/category';
 import { formatNumber, won } from '@/utils/format';
@@ -33,10 +34,12 @@ function Warning({ snapshot }: { snapshot: Snapshot }) {
       </Page>
     );
   const { budget: planned, spent: actual, excess: over, available: spare } = w;
+  const reserved = snapshot.home.categories.find((c) => c.category === w.category)?.reserved ?? 0;
+  const options = fundingOptions(snapshot, w);
   const data = { remainingDays: remainingDays(snapshot.month) };
   const category = { shortName: labels[w.category] };
   const showCutPlan = () =>
-    w.options.length
+    options.length
       ? router.push({ pathname: '/spending/cut-plan', params: { category: w.category } })
       : router.push('/plan');
   return (
@@ -63,14 +66,14 @@ function Warning({ snapshot }: { snapshot: Snapshot }) {
           <StatRow label={`${category.shortName} 계획`}>
             <Text style={styles.value}>{won(planned)}</Text>
           </StatRow>
-          <StatRow label="실제 지출">
-            <Text style={[styles.value, styles.danger]}>{won(actual)}</Text>
+          <StatRow label={reserved ? '실제 지출 · 일정 예약' : '실제 지출'}>
+            <Text style={[styles.value, styles.danger]}>{won(actual + reserved)}</Text>
           </StatRow>
           <View style={styles.barWrap}>
             <SegmentBar
-              total={Math.max(actual, planned)}
+              total={Math.max(actual + reserved, planned)}
               segments={[
-                { value: Math.min(actual, planned), color: Colors.segmentUsed },
+                { value: Math.min(actual + reserved, planned), color: Colors.segmentUsed },
                 { value: over, color: Colors.warningBar },
               ]}
             />
@@ -97,7 +100,7 @@ function Warning({ snapshot }: { snapshot: Snapshot }) {
       </ScrollView>
 
       <BottomBar>
-        <PrimaryButton label={w.options.length ? '절감 방안 보기' : '계획 직접 수정'} onPress={showCutPlan} />
+        <PrimaryButton label={options.length ? '절감 방안 보기' : '계획 직접 수정'} onPress={showCutPlan} />
         <SecondaryButton label="나중에 할게요" onPress={goHome} />
       </BottomBar>
     </View>

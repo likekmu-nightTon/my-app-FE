@@ -22,24 +22,26 @@ export default function ResultAScreen() {
   const { change, base, preview } = review;
   const old = change.action === 'CREATE' ? undefined : base.events.find((e) => e.eventId === change.eventId);
   const remove = change.action === 'DELETE';
-  const expectedSpend = remove ? 0 : (old?.actualAmount ?? change.expectedAmount);
+  const expectedSpend = remove ? 0 : (old?.actualAmount ?? change.expectedAmount ?? 0);
   const subtitle = remove ? (old?.title ?? '') : change.title + ' · ' + change.date + ' · ' + review.category;
   const before = preview.availableBefore ?? base.home.summary?.available ?? 0;
   const after = preview.availableBeforeAdjustment;
-  const used = base.home.summary?.actualSpent ?? 0;
+  const impact = preview.categoryImpact;
+  const unestimated = preview.status === 'UNESTIMATED';
+  const used = (base.home.summary?.actualSpent ?? 0) - (old?.actualAmount ?? 0);
   const data = {
     title: remove
       ? '이 일정을 삭제할까요?'
       : old?.status === 'SETTLED'
         ? '정산액은 유지돼요'
-        : '예산 안에서 쓸 수 있어요',
+        : unestimated ? '예상 금액은 나중에 입력할 수 있어요' : '예산 안에서 쓸 수 있어요',
     expectedSpend,
-    categoryRemaining: before,
+    categoryRemaining: impact?.remainingBefore ?? before,
     bar: { used, total: used + expectedSpend + Math.max(0, after), thisEvent: expectedSpend, left: Math.max(0, after) },
     afterRegister: {
-      categoryLabel: '일정 반영액',
-      before: old?.actualAmount ?? old?.expectedAmount ?? 0,
-      after: expectedSpend,
+      categoryLabel: impact ? review.category + ' 예산 잔액' : '일정 반영액',
+      before: impact?.remainingBefore ?? old?.actualAmount ?? old?.expectedAmount ?? 0,
+      after: impact?.remainingAfter ?? expectedSpend,
       monthlySpare: after,
       tip: remove
         ? '연결된 정산도 삭제돼요. 이미 조정한 예산과 저축 계획은 유지돼요.'
@@ -60,9 +62,9 @@ export default function ResultAScreen() {
 
         <View style={styles.grayCard}>
           <StatRow label="예상 지출">
-            <Text style={styles.bigValue}>{won(data.expectedSpend)}</Text>
+            <Text style={styles.bigValue}>{unestimated ? '미입력' : won(data.expectedSpend)}</Text>
           </StatRow>
-          <StatRow label="현재 여유 금액">
+          <StatRow label={impact ? review.category + ' 남은 예산' : '현재 여유 금액'}>
             <Text style={styles.value}>{won(data.categoryRemaining)}</Text>
           </StatRow>
           <View style={styles.barWrap}>

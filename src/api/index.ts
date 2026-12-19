@@ -1,3 +1,4 @@
+import { financeApi } from './finance';
 import { monthlyApi } from './client';
 import { homeApi } from './home';
 import { planApi } from './plan';
@@ -10,6 +11,7 @@ export function createApi(origin: string, month: string, local = false) {
   const call = monthlyApi(origin, month, local);
   return {
     ...homeApi(call),
+    ...financeApi(call),
     ...planApi(call),
     ...expenseApi(call),
     ...eventApi(call),

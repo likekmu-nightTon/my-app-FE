@@ -4,6 +4,7 @@
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/ui": "~58.2.0",
+    "@react-native-google-signin/google-signin": "^17.0.0",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
@@ -40,7 +41,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test:api": "tsc --ignoreConfig --outDir node_modules/.cache/month-test --rootDir src --module commonjs --target ES2022 --skipLibCheck --strict src/api/index.ts && node scripts/check-api.cjs"
+    "test:api": "tsc --ignoreConfig --types node --outDir node_modules/.cache/month-test --rootDir src --module commonjs --target ES2022 --skipLibCheck --strict src/api/index.ts src/data/plan-store.ts src/data/adjustments.ts && node scripts/check-api.cjs"
   },
   "private": true
 }

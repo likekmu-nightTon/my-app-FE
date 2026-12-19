@@ -8,13 +8,16 @@ import { DatePickerSheet } from '@/components/schedule/date-picker-sheet';
 import { PrimaryButton, RadioCard, SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
 import { MonthView, Notice, useTask } from '@/components/month-ui';
-import { requestPreview, type Snapshot } from '@/data/month-store';
+import { calendarToken } from '@/utils/google';
+import { eventLabels } from '@/utils/category';
+import type { Candidate } from '@/types/finance';
+import { apiFor, loadMonth, requestPreview, type Snapshot } from '@/data/month-store';
 import { setReview } from '@/data/review-store';
-import type { Change } from '@/types/api';
+import type { Change, EventCategory } from '@/types/api';
 import { formatDotDate, parseDotDate, defaultDay } from '@/utils/date';
 import { formatNumber } from '@/utils/format';
 
-const SCHEDULE_CATEGORIES = ['약속 · 행사', '식비', '취미', '쇼핑 · 꾸밈', '기타'] as const;
+const SCHEDULE_CATEGORIES: EventCategory[] = ['SOCIAL', 'FOOD', 'HOBBY', 'SHOPPING', 'OTHER'];
 export default function AddScheduleScreen() {
   return <MonthView>{(snapshot) => <Form snapshot={snapshot} />}</MonthView>;
 }
@@ -22,13 +25,15 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
   const params = useLocalSearchParams<{ id?: string; date?: string }>();
   const [base, setBase] = useState(snapshot);
   const TODAY = defaultDay(base.month);
+  const [candidates, setCandidates] = useState<Candidate[]>();
+  const [importing, setImporting] = useState<Candidate>();
   const data = {
-    calendarSource: base.month + ' · 수정할 일정 선택',
+    calendarSource: candidates ? 'Google · ' + candidates.length + '개' : 'Google 캘린더 연결',
     events: base.events.map((e) => ({
       ...e,
       id: String(e.eventId),
       date: formatDotDate(e.date),
-      when: formatDotDate(e.date) + (e.actualAmount === null ? '' : ' · 정산 완료'),
+      when: formatDotDate(e.date) + (e.startTime ? ' · ' + e.startTime : '') + (e.actualAmount === null ? '' : ' · 정산 완료'),
     })),
   };
   const firstEvent = data.events.find((e) => e.id === params.id);
@@ -39,23 +44,59 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(params.id ?? null);
   const [name, setName] = useState(firstEvent?.title ?? '');
   const [date, setDate] = useState(firstEvent?.date ?? formatDotDate(params.date ?? TODAY));
-  const [category, setCategory] = useState<(typeof SCHEDULE_CATEGORIES)[number]>('약속 · 행사');
+  const [category, setCategory] = useState<EventCategory | undefined>(firstEvent ? firstEvent.category : 'SOCIAL');
   /** 숫자만 담는다 (콤마·"원" 없이) */
-  const [amountDigits, setAmountDigits] = useState(firstEvent ? String(firstEvent.expectedAmount) : '');
+  const [amountDigits, setAmountDigits] = useState(String(firstEvent?.expectedAmount ?? ''));
   const [datePickerOpen, setDatePickerOpen] = useState(false);
 
-  const canSubmit = name.trim().length > 0 && amountDigits.length > 0;
+  const [time, setTime] = useState(firstEvent?.startTime ?? '');
+  const [editingTime, setEditingTime] = useState(false);
+  const canSubmit = name.trim().length > 0;
+  const connect = () => void run(async () => {
+    const api = apiFor(base.month);
+    const token = await calendarToken();
+    const fresh = new Map<string, Candidate>();
+    let next: string | undefined;
+    const visited = new Set<string>();
+    do {
+      const page = await api.calendar(token, next);
+      if (page.version !== base.home.version) {
+        await loadMonth(base.month);
+        throw new Error('월 계획이 바뀌었어요. 최신 일정을 확인해 주세요.');
+      }
+      for (const row of page.items) if (!row.alreadyImported) fresh.set(row.googleEventId, row);
+      next = page.nextPageToken ?? undefined;
+      if (next && visited.has(next)) throw new Error('일정 목록을 다시 요청해 주세요.');
+      if (next) visited.add(next);
+    } while (next);
+    setCandidates(Array.from(fresh.values()));
+  });
+  const selectCandidate = (candidate: Candidate) => {
+    setImporting(candidate);
+    setSelectedEventId(null);
+    setName(candidate.title);
+    setDate(formatDotDate(candidate.date));
+    setTime(candidate.startTime ?? '');
+    setCategory('SOCIAL');
+    setAmountDigits('');
+  };
 
   const selectEvent = (id: string) => {
     const event = data.events.find((e) => e.id === id);
     if (!event) return;
+    setImporting(undefined);
     setSelectedEventId(id);
+    setCategory(event.category);
+    setTime(event.startTime ?? '');
     setName(event.title);
     setDate(event.date);
-    setAmountDigits(String(event.expectedAmount));
+    setAmountDigits(String(event.expectedAmount ?? ''));
   };
 
   const clearForManualInput = () => {
+    setImporting(undefined);
+    setTime('');
+    setCategory('SOCIAL');
     setSelectedEventId(null);
     setName('');
     setDate(formatDotDate(TODAY));
@@ -78,8 +119,12 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
         if (latest) {
           setName(latest.title);
           setDate(formatDotDate(latest.date));
-          setAmountDigits(String(latest.expectedAmount));
+          setAmountDigits(String(latest.expectedAmount ?? ''));
+          setCategory(latest.category);
+          setTime(latest.startTime ?? '');
         }
+        setCandidates(undefined);
+        setImporting(undefined);
         setBase(snapshot);
         return;
       }
@@ -88,10 +133,13 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
       if (!remove && (!key || !key.startsWith(base.month + '-'))) {
         throw new Error('선택한 월 안의 날짜를 지정해 주세요.');
       }
+      if (!remove && time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+        throw new Error('날짜를 길게 눌러 시간을 HH:mm 형식으로 입력하거나 지워 주세요.');
       const input = {
+        category, startTime: time || null, googleEventId: importing?.googleEventId ?? selectedEvent?.googleEventId,
         date: key ?? TODAY,
         title: name.trim(),
-        expectedAmount: selectedEvent?.status === 'SETTLED' ? selectedEvent.expectedAmount : Number(amountDigits),
+        expectedAmount: selectedEvent?.status === 'SETTLED' ? selectedEvent.expectedAmount : amountDigits ? Number(amountDigits) : null,
       };
       const change: Change = selectedEvent
         ? remove
@@ -99,9 +147,9 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
           : { action: 'UPDATE', eventId: selectedEvent.eventId, ...input }
         : { action: 'CREATE', ...input };
       const preview = await requestPreview(base, (api, v) => api.previewEvent(v, change));
-      setReview({ base, change, preview, category });
+      setReview({ base, change, preview, category: category ? eventLabels[category] : '미분류' });
       router.push(
-        remove || selectedEvent?.status === 'SETTLED' || preview.status === 'WITHIN_BUDGET'
+        remove || selectedEvent?.status === 'SETTLED' || preview.status !== 'OVER_BUDGET'
           ? '/schedule/result-a'
           : '/schedule/result-b'
       );
@@ -121,8 +169,13 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
           <View style={styles.calendarCard}>
             <View style={styles.calendarHeader}>
               <Text style={styles.calendarTitle}>캘린더에서 가져온 일정</Text>
-              <Text style={styles.calendarSource}>{data.calendarSource}</Text>
+              <Text style={styles.calendarSource} accessibilityRole="button" onPress={connect}>{data.calendarSource}</Text>
             </View>
+            {candidates?.map((event) => (
+              <RadioCard key={event.googleEventId} title={event.title}
+                description={[formatDotDate(event.date), event.startTime].filter(Boolean).join(' · ')}
+                selected={importing?.googleEventId === event.googleEventId} onPress={() => selectCandidate(event)} />
+            ))}
             {data.events.map((event) => (
               <RadioCard
                 key={event.id}
@@ -152,20 +205,29 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
             />
           </Field>
 
-          <Field label="날짜">
-            <Pressable
+          <Field label={editingTime ? '시간 (HH:mm)' : '날짜'}>
+            {editingTime ? (
+              <TextInput style={[styles.input, styles.dateBox]} value={time} autoFocus placeholder="HH:mm"
+                keyboardType="number-pad" maxLength={5} onBlur={() => setEditingTime(false)}
+                onChangeText={(text) => {
+                  const digits = text.replace(/\D/g, '').slice(0, 4);
+                  setTime(digits.length > 2 ? digits.slice(0, 2) + ':' + digits.slice(2) : digits);
+                }} />
+            ) : <Pressable
+              onLongPress={() => setEditingTime(true)}
+              accessibilityHint="길게 눌러 시간 입력"
               onPress={() => setDatePickerOpen(true)}
               accessibilityRole="button"
               accessibilityLabel={date ? `날짜 ${date}, 변경` : '날짜 선택'}
               style={({ pressed }) => [styles.input, styles.dateBox, pressed && styles.pressed]}>
               <Text style={[styles.dateText, !date && styles.datePlaceholder]} numberOfLines={1}>
-                {date || '2026. 12. 22 (화)'}
+                {date}{time ? ' · ' + time : ''}
               </Text>
               <Icon name={{ ios: 'calendar', android: 'calendar_today' }} size={18} color={Colors.iconMuted} />
-            </Pressable>
+            </Pressable>}
           </Field>
 
-          <Field label="카테고리 (미리보기용)">
+          <Field label="카테고리">
             <View style={styles.chips}>
               {SCHEDULE_CATEGORIES.map((c) => {
                 const on = c === category;
@@ -176,7 +238,7 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on }}
                     style={[styles.chip, on ? styles.chipOn : styles.chipOff]}>
-                    <Text style={[styles.chipText, on && styles.chipTextOn]}>{c}</Text>
+                    <Text style={[styles.chipText, on && styles.chipTextOn]}>{eventLabels[c]}</Text>
                   </Pressable>
                 );
               })}

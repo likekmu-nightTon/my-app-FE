@@ -25,10 +25,10 @@ export default function ResultBScreen() {
   if (!review || review.change.action === 'DELETE') return <MissingReview />;
   const { change, preview } = review;
   const subtitle = change.title + ' · ' + change.date + ' · ' + review.category;
-  const remaining = Math.max(0, change.expectedAmount - preview.shortfall);
+  const remaining = Math.max(0, preview.categoryImpact?.remainingBefore ?? ((change.expectedAmount ?? 0) - preview.shortfall));
   const data = {
     overAmount: preview.shortfall,
-    expectedSpend: change.expectedAmount,
+    expectedSpend: change.expectedAmount ?? 0,
     categoryRemaining: remaining,
     bar: { remaining, over: preview.shortfall, total: remaining + preview.shortfall },
     impact: { before: preview.availableBefore ?? 0, after: preview.availableBeforeAdjustment },
@@ -56,7 +56,7 @@ export default function ResultBScreen() {
           <StatRow label="예상 지출">
             <Text style={styles.bigValue}>{won(data.expectedSpend)}</Text>
           </StatRow>
-          <StatRow label="사용 가능한 금액">
+          <StatRow label={preview.categoryImpact ? review.category + ' 남은 예산' : '사용 가능한 금액'}>
             <Text style={styles.value}>{won(data.categoryRemaining)}</Text>
           </StatRow>
           <View style={styles.barWrap}>

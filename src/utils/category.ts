@@ -6,6 +6,7 @@ export const labels: Record<Category, string> = {
   SUBSCRIPTION: '구독비',
   SHOPPING: '쇼핑',
   CAFE: '카페',
+  SOCIAL: '약속 · 행사',
   DAILY: '생필품',
   HOBBY: '취미',
 };
@@ -27,4 +28,13 @@ export function blankPlan(): Plan {
     priority: fill<Priority>('KEEP'),
     budget: fill(0),
   };
+}
+
+export const eventLabels = { SOCIAL: labels.SOCIAL, FOOD: labels.FOOD, SHOPPING: '쇼핑 · 꾸밈', HOBBY: labels.HOBBY, OTHER: '기타' };
+
+// 기존 7개 항목 계획도 입력 화면에서 두 분류를 독립적으로 편집할 수 있다.
+export function editablePlan(plan: Plan): Plan {
+  const empty = blankPlan();
+  return { ...plan, last: { ...empty.last, ...plan.last }, priority: { ...empty.priority, ...plan.priority },
+    budget: { ...empty.budget, ...plan.budget } };
 }

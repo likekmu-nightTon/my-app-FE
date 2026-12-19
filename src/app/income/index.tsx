@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
@@ -16,35 +16,55 @@ import { GoalSheet } from '@/components/income/goal-sheet';
 import { DatePickerSheet } from '@/components/schedule/date-picker-sheet';
 import { BottomBar, PrimaryButton, SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { TODAY } from '@/data/calendar-mock';
+import { MonthView, Notice, useTask } from '@/components/month-ui';
+import { requestPreview, save as persist, type Snapshot } from '@/data/month-store';
+import { goalSummary } from '@/data/goal-store';
 import {
-  findIncomeGoal,
+  incomeLabels,
   INCOME_CATEGORIES,
-  MOCK_INCOME_FORM,
+  incomeCode,
   type IncomeCategory,
   type IncomeResultParams,
 } from '@/data/income-mock';
-import { formatDotDate, parseDotDate } from '@/utils/date';
+import { defaultDay, formatDotDate, parseDotDate } from '@/utils/date';
 import { formatNumber, won } from '@/utils/format';
-
-const data = MOCK_INCOME_FORM;
 
 // ---------------------------------------------------------------------------
 // [입력] 추가 수입
 // ---------------------------------------------------------------------------
 export default function AddIncomeScreen() {
-  /** 숫자만 담는다 (콤마·"원" 없이) */
+  return <MonthView>{(snapshot) => <IncomeForm key={snapshot.home.version} snapshot={snapshot} />}</MonthView>;
+}
+function IncomeForm({ snapshot }: { snapshot: Snapshot }) {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const item = snapshot.finance.incomes.find((i) => i.incomeId === Number(id));
+  const { pending, error, run } = useTask();
+  const TODAY = defaultDay(snapshot.month);
+  const data = {
+    defaultAmount: item?.amount ?? '', defaultCategory: item ? incomeLabels[item.category] : INCOME_CATEGORIES[0],
+    defaultName: item?.name ?? '', defaultDate: formatDotDate(item?.date ?? TODAY),
+    monthlyIncome: snapshot.ledger.incomeTotal - (item?.amount ?? 0),
+  };
   const [amountDigits, setAmountDigits] = useState(String(data.defaultAmount));
   const [category, setCategory] = useState<IncomeCategory>(data.defaultCategory);
   const [name, setName] = useState(data.defaultName);
   const [date, setDate] = useState(data.defaultDate);
-  const [goalId, setGoalId] = useState<string | null>(null);
+  const [goalId, setGoalId] = useState<string | null>(item?.goalId ? String(item.goalId) : null);
   const [goalSheetOpen, setGoalSheetOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
 
   const amount = Number(amountDigits || 0);
   const canSave = amount > 0 && name.trim().length > 0;
-  const goal = findIncomeGoal(goalId);
+  const [goalRows, setGoalRows] = useState(snapshot.finance.goals);
+  const openGoals = () => void run(async () => {
+    const page = await requestPreview(snapshot, (api) => api.goals());
+    setGoalRows(page.items);
+    setGoalSheetOpen(true);
+  });
+  const goals = goalRows.map((g) => ({
+    ...goalSummary(g), saved: g.savedAmount - (g.goalId === item?.goalId ? item.amount : 0),
+  }));
+  const goal = goals.find((g) => g.id === goalId);
 
   const amountText = amountDigits ? won(Number(amountDigits)) : '';
   const onChangeAmount = (text: string) => {
@@ -54,21 +74,21 @@ export default function AddIncomeScreen() {
     setAmountDigits(digits.slice(0, 12));
   };
 
-  const save = () => {
-    const params: IncomeResultParams = {
-      amount: String(amount),
-      category,
-      name: name.trim(),
-      date,
-      goalId: goalId ?? '',
-    };
-    // TODO: 백엔드 저장
-    router.push({ pathname: '/income/result', params });
-  };
+  const save = () => void run(async () => {
+    const day = parseDotDate(date);
+    if (!day?.startsWith(snapshot.month + '-')) throw new Error('선택한 월의 날짜를 입력해 주세요.');
+    if (id && !item) throw new Error('이미 삭제된 수입이에요.');
+    const result = await persist(snapshot, (api, v) => api.saveIncome(v, {
+      amount, category: incomeCode(category), name: name.trim(), date: day, goalId: goalId ? Number(goalId) : null,
+    }, item?.incomeId));
+    if (item) { router.back(); return; }
+    const params: IncomeResultParams = { id: String(result.targetId), month: snapshot.month, version: String(result.version) };
+    router.replace({ pathname: '/income/result', params });
+  });
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="추가 수입" />
+      <ScreenHeader title={item ? '수입 수정' : '추가 수입'} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
           style={styles.flex}
@@ -131,7 +151,7 @@ export default function AddIncomeScreen() {
 
           <Field label="연결할 목표 (선택)">
             <Pressable
-              onPress={() => setGoalSheetOpen(true)}
+              onPress={openGoals} disabled={pending}
               accessibilityRole="button"
               style={({ pressed }) => [styles.input, styles.select, pressed && styles.pressed]}>
               <Text style={styles.selectText} numberOfLines={1}>
@@ -154,11 +174,13 @@ export default function AddIncomeScreen() {
         </ScrollView>
 
         <BottomBar>
-          <PrimaryButton label="저장" onPress={save} disabled={!canSave} />
+          <Notice text={error} />
+          <PrimaryButton label="저장" onPress={save} disabled={pending || !canSave} />
         </BottomBar>
       </KeyboardAvoidingView>
 
       <GoalSheet
+        goals={goals}
         visible={goalSheetOpen}
         linkedGoalId={goalId}
         amount={amount}

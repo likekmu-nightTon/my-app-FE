@@ -11,6 +11,7 @@ import { save as persist, requestPreview, type Snapshot } from '@/data/month-sto
 import { setSettlement } from '@/data/spending-review';
 import { budgets } from '@/data/month-views';
 import { categories as categoryOrder, type Category } from '@/types/api';
+import { labels, eventLabels } from '@/utils/category';
 import { defaultDay, formatDotDate, parseDotDate } from '@/utils/date';
 import { formatNumber, won } from '@/utils/format';
 
@@ -107,7 +108,7 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
             <View style={styles.chips}>
               {data.categoryOrder.map((key) => {
                 const c = categories.find((x) => x.key === key);
-                if (!c) return null;
+
                 const on = !linkedEvent && key === category;
                 return (
                   <Pressable
@@ -117,7 +118,7 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on }}
                     style={[styles.chip, on ? styles.chipOn : styles.chipOff]}>
-                    <Text style={[styles.chipText, on && styles.chipTextOn]}>{c.shortName}</Text>
+                    <Text style={[styles.chipText, on && styles.chipTextOn]}>{c?.shortName ?? labels[key]}</Text>
                   </Pressable>
                 );
               })}
@@ -160,7 +161,7 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
               </Pressable>
               <Text style={styles.helper}>
                 {linkedEvent
-                  ? '일정 정산은 일반 지출 카테고리에 포함되지 않아요.'
+                  ? linkedEvent.category ? eventLabels[linkedEvent.category] + ' · 실제 지출로 교체해요.' : '일정은 한 번만 정산돼요.'
                   : '일정에 연결하면 예상 지출과 실제 지출을 비교해 드려요'}
               </Text>
             </Field>
@@ -176,7 +177,7 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
           {linkedEvent && (
             <View style={styles.budgetBox}>
               <Text style={styles.budgetText}>
-                예상 지출 {won(linkedEvent.expectedAmount)}
+                예상 지출 {linkedEvent.expectedAmount === null ? '미입력' : won(linkedEvent.expectedAmount)}
                 {linkedEvent.actualAmount !== null ? ' · 기존 정산 ' + won(linkedEvent.actualAmount) : ''}
               </Text>
             </View>
@@ -185,7 +186,7 @@ function Form({ snapshot }: { snapshot: Snapshot }) {
           {budget && !linkedEvent && (
             <View style={styles.budgetBox}>
               <Text style={styles.budgetText}>
-                {budget.shortName} 남은 예산 <Text style={styles.bold}>{won(budget.planned - budget.spent)}</Text>
+                {budget.shortName} 남은 예산 <Text style={styles.bold}>{won(budget.remaining)}</Text>
                 <Text style={styles.muted}>
                   {' '}
                   (계획 {formatNumber(budget.planned)} 중 {formatNumber(budget.spent)} 사용)

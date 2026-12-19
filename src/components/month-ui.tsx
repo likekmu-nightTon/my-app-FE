@@ -202,7 +202,7 @@ export function DateField({
     <View style={ui.gap}>
       <Text style={ui.label}>{label}</Text>
       <Pressable accessibilityRole="button" style={ui.input} onPress={() => setOpen(true)} disabled={disabled}>
-        <Text style={ui.body}>{formatDotDate(value)}</Text>
+        <Text style={ui.body}>{value ? formatDotDate(value) : '기한 없음'}</Text>
       </Pressable>
       <DatePickerSheet
         visible={open}

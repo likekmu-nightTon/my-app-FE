@@ -5,10 +5,17 @@ const { createApi } = require('../node_modules/.cache/month-test/api/index.js');
 async function check(port, month) {
   assert.match(port ?? '', /^[1-9]\d{0,4}$/);
   assert.match(month ?? '', /^\d{4}-(0[1-9]|1[0-2])$/);
-  const api = createApi('http://127.0.0.1:' + port, month);
+  const proxy = require('./check-proxy.cjs');
+  await proxy(createApi, port, month, (api) => checkMonthly(api, month, port));
+}
+
+async function checkMonthly(api, month, port) {
   const initial = await api.home();
   assert.equal(initial.version, 0, '테스트용으로 비어 있는 월을 선택하세요.');
   assert.equal(initial.plan, null);
+  for (const page of await Promise.all([api.finance(), api.records(), api.comparison()])) {
+    assert.equal(page.version, 0);
+  }
   const sample = await api.sample();
   const draft = await api.draft(sample);
   assert.equal(draft.budgetTotal, 600000);
@@ -74,6 +81,7 @@ async function check(port, month) {
   assert.deepEqual(await api.expenses(), []);
   await api.savePlan(cleared.version, { ...(await api.home()).plan, goal: null });
   assert.equal((await api.home()).summary.projectedRate, null);
+  await require('./check-finance.cjs')(api, month, port);
   console.log('월 계획 · 일정 · 정산 · 일반 지출 · 버전 충돌 검증 통과');
 }
 

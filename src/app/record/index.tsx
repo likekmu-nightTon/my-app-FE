@@ -9,9 +9,12 @@ import { SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
 import { FAB_SIZE } from '@/components/tab-bar';
 import { Colors } from '@/constants/colors';
 import { MonthView } from '@/components/month-ui';
-import { loadMonth, type Snapshot } from '@/data/month-store';
-import { type Category, type HistoryItem } from '@/types/api';
-import { incomeNames, labels } from '@/utils/category';
+import { loadMonth, requestPreview, save, type Snapshot } from '@/data/month-store';
+import { choose, reportError } from '@/utils/actions';
+import type { RecordEntry } from '@/types/finance';
+import { incomeLabels } from '@/data/income-mock';
+import { type Category } from '@/types/api';
+import { incomeNames, labels, eventLabels } from '@/utils/category';
 import { shifted, parseDateKey, WEEKDAYS } from '@/utils/date';
 import { formatNumber, won } from '@/utils/format';
 
@@ -27,6 +30,7 @@ const CATEGORY_ICONS: Record<Category | 'EVENT', ComponentProps<typeof Icon>['na
   FOOD: { ios: 'fork.knife', android: 'restaurant' },
   TRANSIT: { ios: 'tram.fill', android: 'tram' },
   SUBSCRIPTION: { ios: 'play.rectangle', android: 'subscriptions' },
+  SOCIAL: { ios: 'person.2', android: 'group' },
   CAFE: { ios: 'cup.and.saucer', android: 'local_cafe' },
   SHOPPING: { ios: 'bag', android: 'shopping_bag' },
   DAILY: { ios: 'cart', android: 'shopping_cart' },
@@ -62,18 +66,18 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
   // 다른 화면으로 이동(blur)하면 메뉴를 닫는다 → 돌아왔을 때 닫힌 상태
   useFocusEffect(useCallback(() => () => setMenuOpen(false), []));
 
-  const { month, home, items } = snapshot;
-  const income = home.summary?.incomeTotal ?? 0;
-  const expense = home.summary?.actualSpent ?? 0;
+  const { month, home, ledger } = snapshot;
+  const { incomeTotal: income, expenseTotal: expense, items } = ledger;
   const groups = useMemo(() => {
-    const byDate = new Map<string, HistoryItem[]>();
+    const byDate = new Map<string, RecordEntry[]>();
     for (const it of items) {
+      if (filter !== 'all' && (filter === 'income') !== (it.kind === 'INCOME')) continue;
       const existing = byDate.get(it.date) ?? [];
       existing.push(it);
       byDate.set(it.date, existing);
     }
-    return Array.from(byDate, ([date, list]) => ({ date, list, total: -list.reduce((s, i) => s + i.amount, 0) }));
-  }, [items]);
+    return Array.from(byDate, ([date, list]) => ({ date, list, total: list.reduce((s, i) => s + (i.kind === 'INCOME' ? i.amount : -i.amount), 0) }));
+  }, [items, filter]);
   const moveMonth = (delta: number) => void loadMonth(shifted(month, delta));
 
   const handleSelect = (key: AddMenuItemKey) => {
@@ -146,7 +150,7 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
           <View style={styles.group}>
             <View style={styles.dateRow}>
               <Text style={styles.dateText}>월 수입</Text>
-              <Text style={styles.dateTotal}>{signed(income)}원</Text>
+              <Text style={styles.dateTotal}>{signed(ledger.baseIncome)}원</Text>
             </View>
             <View style={styles.dateDivider} />
             {Object.entries(incomeNames).map(([key, name]) => {
@@ -169,7 +173,7 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
             })}
           </View>
         )}
-        {filter === 'income' && home.plan ? null : groups.length === 0 ? (
+        {groups.length === 0 && filter === 'income' && ledger.baseIncome ? null : groups.length === 0 ? (
           <Text style={styles.empty}>내역이 없어요</Text>
         ) : (
           groups.map((g) => (
@@ -180,7 +184,7 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
               </View>
               <View style={styles.dateDivider} />
               {g.list.map((it) => (
-                <RecordRow key={it.kind + it.id} item={it} />
+                <RecordRow key={it.kind + it.id} item={it} snapshot={snapshot} />
               ))}
             </View>
           ))
@@ -221,26 +225,43 @@ function SummaryCell({ label, value, blue }: { label: string; value: string; blu
   );
 }
 
-function RecordRow({ item }: { item: HistoryItem }) {
+function RecordRow({ item, snapshot }: { item: RecordEntry; snapshot: Snapshot }) {
+  const income = item.kind === 'INCOME';
   const event = item.kind === 'EVENT';
-  const name = item.category ? labels[item.category] : '일정 정산';
+  const name = income ? incomeLabels[item.category] : event
+    ? [item.startTime, item.category ? eventLabels[item.category] : '일정 정산'].filter(Boolean).join(' · ')
+    : labels[item.category];
+  const openIncome = async () => {
+    const { items } = await requestPreview(snapshot, (api) => api.incomes());
+    const row = items.find((i) => i.incomeId === item.id);
+    if (!row) throw new Error('이미 삭제된 추가 수입이에요.');
+    router.push({ pathname: '/income', params: { id: row.incomeId } });
+  };
+  const remove = async () => {
+    if (await choose(item.name + ' 수입과 연결 적립을 삭제할까요?', ['삭제']) === 0)
+      await save(snapshot, (api, v) => api.deleteIncome(v, item.id));
+  };
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={() => router.push({ pathname: '/spending', params: event ? { eventId: item.id } : { id: item.id } })}
+      onLongPress={income ? () => void remove().catch(reportError) : undefined}
+      accessibilityHint={income ? '길게 눌러 삭제' : undefined}
+      onPress={() => income
+        ? void openIncome().catch(reportError)
+        : router.push({ pathname: '/spending', params: event ? { eventId: item.id } : { id: item.id } })}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <View style={styles.rowIcon}>
-        <Icon name={CATEGORY_ICONS[item.category ?? 'EVENT']} size={18} color={Colors.iconMuted} />
+        <Icon name={income ? { ios: 'plus', android: 'add' } : CATEGORY_ICONS[event ? 'EVENT' : item.category]} size={18} color={Colors.iconMuted} />
       </View>
       <View style={styles.rowText}>
         <Text style={styles.rowTitle} numberOfLines={1}>
-          {item.memo || name}
+          {item.name || name}
         </Text>
         <Text style={styles.rowCategory}>
           {name} · {event ? '재정산' : '수정'}
         </Text>
       </View>
-      <Text style={styles.rowAmount}>{signed(-item.amount)}</Text>
+      <Text style={styles.rowAmount}>{signed(income ? item.amount : -item.amount)}</Text>
     </Pressable>
   );
 }

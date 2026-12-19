@@ -9,8 +9,8 @@ export const eventApi = (call: RequestMonth) => ({
     if (change.action === 'DELETE') {
       return call<EventResult>('/events/' + change.eventId, { method: 'DELETE', version });
     }
-    const { title, date, expectedAmount } = change;
-    const body = { title, date, expectedAmount, optionCode };
+    const { title, date, expectedAmount, category, startTime, googleEventId } = change;
+    const body = { title, date, expectedAmount, category, startTime, googleEventId, optionCode };
     return change.action === 'CREATE'
       ? call<EventResult>('/events', { method: 'POST', version, body })
       : call<EventResult>('/events/' + change.eventId, { method: 'PUT', version, body });

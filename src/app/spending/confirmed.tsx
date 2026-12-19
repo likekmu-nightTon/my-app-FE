@@ -51,9 +51,14 @@ function Receipt({ snapshot }: { snapshot: Snapshot }) {
   if (settlement)
     changes.unshift({
       label: settlement.event.title,
-      before: won(settlement.preview.expectedAmount),
+      before: settlement.preview.expectedAmount === null ? '미입력' : won(settlement.preview.expectedAmount),
       after: won(settlement.preview.actualAmount),
     });
+  for (const goal of snapshot.finance.goals) {
+    const beforeGoal = base.finance.goals.find((g) => g.goalId === goal.goalId);
+    if (beforeGoal && beforeGoal.savedAmount !== goal.savedAmount)
+      changes.push({ label: goal.name, before: won(beforeGoal.savedAmount), after: won(goal.savedAmount) });
+  }
   if (option.savingDelta)
     changes.push({
       label: '이번 달 저축',
@@ -74,7 +79,7 @@ function Receipt({ snapshot }: { snapshot: Snapshot }) {
       target: plan.goal?.targetAmount ?? 0,
       saved: plan.goal?.savedAmount ?? 0,
       budget: (plan.goal?.savedAmount ?? 0) + (plan.goal?.monthlySaving ?? 0),
-      diff: option.savingDelta,
+      diff: option.savingDelta + (plan.goal?.savedAmount ?? 0) - (previous?.goal?.savedAmount ?? 0),
       message: plan.goal
         ? '현재 ' + summary.currentRate + '% · 예상 ' + summary.projectedRate + '%'
         : '지출 계획에서 목표를 설정하세요.',
@@ -132,7 +137,7 @@ function Receipt({ snapshot }: { snapshot: Snapshot }) {
         <View style={styles.darkCard}>
           <View style={styles.darkHeader}>
             <Text style={styles.darkTitle}>
-              {data.goal.name} {plan.goal ? dDay(summary.daysLeft ?? 0) : ''}
+              {data.goal.name} {summary.daysLeft != null ? dDay(summary.daysLeft) : ''}
             </Text>
             <Text style={styles.darkMuted}>목표 {won(data.goal.target)}</Text>
           </View>

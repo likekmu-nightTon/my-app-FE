@@ -4,10 +4,14 @@ import Constants from 'expo-constants';
 import { createApi, type MonthApi } from '../api';
 import { ApiError } from '../api/client';
 import type { Home, HistoryItem, MonthEvent, Version } from '../types/api';
+import type { Finance, Ledger, Comparison } from '../types/finance';
 import { todayKey } from '../utils/date';
 
 export type Snapshot = {
   month: string;
+  finance: Finance;
+  ledger: Ledger;
+  comparison: Comparison[];
   home: Home;
   events: MonthEvent[];
   items: HistoryItem[];
@@ -55,8 +59,20 @@ async function refresh(month: string, afterSave = false) {
   update({ month, loading: true, error: null, data: month === state.month ? state.data : null });
   try {
     const api = apiFor(month);
-    const [home, events, items] = await Promise.all([api.home(), api.events(), api.expenses()]);
-    if (sequence === token) update({ data: { month, home, events, items }, loading: false });
+    // 일정·지출 목록에는 버전이 없으므로 묶음 조회 양쪽의 버전까지 비교한다.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const home = await api.home();
+      const [events, items, ledger, comparison] = await Promise.all([
+        api.events(), api.expenses(), api.records(), api.comparison(),
+      ]);
+      const finance = await api.finance();
+      if (sequence !== token) return;
+      if ([finance, ledger, comparison].every((page) => page.version === home.version)) {
+        update({ data: { month, home, events, items, ledger, finance, comparison: comparison.items }, loading: false });
+        return;
+      }
+    }
+    throw new Error('계획이 변경됐어요. 다시 불러와 주세요.');
   } catch (e) {
     if (sequence === token)
       update({
@@ -90,6 +106,7 @@ export async function requestPreview<T extends Version>(
     throw new Error('최신 월 계획을 확인한 뒤 다시 시도해 주세요.');
   try {
     const result = await read(apiFor(base.month), base.home.version);
+    if (result.version !== base.home.version) throw new ApiError('버전을 확인해 주세요.', 'STALE_VERSION', 409);
     if (state.month !== base.month || state.data?.home.version !== result.version)
       throw new Error('계획이 바뀌었어요. 다시 미리보기해 주세요.');
     return result;

@@ -1,11 +1,11 @@
-export const categories = ['FOOD', 'TRANSIT', 'SUBSCRIPTION', 'SHOPPING', 'CAFE', 'DAILY', 'HOBBY'] as const;
+export const categories = ['FOOD', 'TRANSIT', 'SUBSCRIPTION', 'SHOPPING', 'CAFE', 'SOCIAL', 'DAILY', 'HOBBY'] as const;
 export type Category = (typeof categories)[number];
 export type Priority = 'ESSENTIAL' | 'KEEP' | 'REDUCE' | 'INCREASE';
 export type Amounts = Record<Category, number>;
 export type Income = { allowance: number; partTime: number; other: number };
 export type Goal = {
   name: string;
-  targetDate: string;
+  targetDate: string | null;
   targetAmount: number;
   savedAmount: number;
   monthlySaving: number;
@@ -18,6 +18,7 @@ export type Option = {
   budgetDelta: Partial<Amounts>;
   savingDelta: number;
   expectedDelta: number;
+  totalCutAmount: number;
   availableAfter: number;
   projectedRateAfter: number | null;
 };
@@ -42,18 +43,26 @@ export type Summary = {
 };
 export type Home = {
   version: number;
-  categories: { category: Category; spent: number; remaining: number }[];
+  categories: { category: Category; spent: number; reserved?: number; remaining: number }[];
   warnings: Warning[];
 } & ({ plan: null; summary: null } | { plan: Plan; summary: Summary });
 
 export type ExpenseInput = { date: string; amount: number; category: Category; memo: string };
 export type HistoryItem = { id: number; date: string; memo: string; amount: number } & (
   | { kind: 'EXPENSE'; category: Category }
-  | { kind: 'EVENT'; category: null }
+  | { kind: 'EVENT'; category: null; eventCategory?: EventCategory; startTime?: string }
 );
-export type EventInput = { title: string; date: string; expectedAmount: number };
+export type EventCategory = 'SOCIAL' | 'FOOD' | 'HOBBY' | 'SHOPPING' | 'OTHER';
+export type EventInput = {
+  title: string;
+  date: string;
+  expectedAmount: number | null;
+  category?: EventCategory;
+  startTime?: string | null;
+  googleEventId?: string;
+};
 export type MonthEvent = EventInput & { eventId: number } & (
-    | { status: 'PLANNED'; actualAmount: null }
+    | { status: 'PLANNED' | 'UNESTIMATED'; actualAmount: null }
     | { status: 'SETTLED'; actualAmount: number }
   );
 export type Change =
@@ -67,13 +76,22 @@ export type Preview = {
   shortfall: number;
   options: Option[];
 };
-export type EventPreview = Preview & { status: 'WITHIN_BUDGET' | 'OVER_BUDGET' };
+export type EventPreview = Preview & {
+  status: 'WITHIN_BUDGET' | 'OVER_BUDGET' | 'UNESTIMATED';
+  categoryImpact?: {
+    category: Category;
+    remainingBefore: number;
+    remainingAfter: number;
+    categoryShortfall: number;
+    monthlyShortfall: number;
+  } | null;
+};
 export type SettlementPreview = Preview & {
   eventId: number;
-  expectedAmount: number;
+  expectedAmount: number | null;
   actualAmount: number;
-  difference: number;
-  status: 'UNDER' | 'EXACT' | 'OVER';
+  difference: number | null;
+  status: 'UNDER' | 'EXACT' | 'OVER' | 'UNESTIMATED';
 };
 export type Version = { version: number };
 export type ExpenseResult = Version & { expenseId: number; warnings: Warning[] };

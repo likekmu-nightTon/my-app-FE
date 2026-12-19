@@ -4,7 +4,7 @@ import { BottomSheet } from '@/components/bottom-sheet';
 import { Action, Amount, DateField, Notice, ui, useTask } from '@/components/month-ui';
 import { PlanButton } from './plan-button';
 import { apiFor } from '@/data/month-store';
-import { labels, priorities, incomeNames } from '@/utils/category';
+import { editablePlan, labels, priorities, incomeNames } from '@/utils/category';
 import { defaultDay } from '@/utils/date';
 import { categories, type Goal, type Plan, type Priority } from '@/types/api';
 
@@ -52,7 +52,7 @@ export function SetupSheet({ month, value, section, onClose, onApply }: Props) {
                   setConfirm(true);
                   return;
                 }
-                void run(async () => onApply(await apiFor(month).sample()));
+                void run(async () => onApply(editablePlan(await apiFor(month).sample())));
               }}
             />
             <Action label="예산 직접 입력" onPress={() => onApply(draft)} />
@@ -85,7 +85,7 @@ export function SetupSheet({ month, value, section, onClose, onApply }: Props) {
                 />
                 <DateField
                   label="목표일"
-                  value={goal.targetDate}
+                  value={goal.targetDate ?? ''}
                   onChange={(targetDate) => updateGoal({ targetDate })}
                 />
                 <Amount

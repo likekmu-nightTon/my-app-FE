@@ -4,24 +4,32 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/components/icon';
 import { BottomBar, goHome, PrimaryButton, SCREEN_PADDING, ScreenHeader, SegmentBar } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { findIncomeGoal, goalProgress, MOCK_INCOME_FORM, type IncomeResultParams } from '@/data/income-mock';
+import { MonthView, Action, Page } from '@/components/month-ui';
+import type { Snapshot } from '@/data/month-store';
+import { goalSummary } from '@/data/goal-store';
+import { formatDotDate, dDay } from '@/utils/date';
+import { incomeLabels, goalProgress, type IncomeResultParams } from '@/data/income-mock';
 import { formatNumber, won } from '@/utils/format';
 
-// ---------------------------------------------------------------------------
-// [결과] 추가 수입 반영 결과. 숫자는 params + 공용 mock으로 계산한다.
-// TODO: 저장 후 홈·목표·내역에 반영
-// ---------------------------------------------------------------------------
 export default function IncomeResultScreen() {
-  const params = useLocalSearchParams<IncomeResultParams>();
-  const amount = Number(params.amount || 0);
-  const goal = findIncomeGoal(params.goalId);
+  return <MonthView>{(snapshot) => <Result snapshot={snapshot} />}</MonthView>;
+}
+function Result({ snapshot }: { snapshot: Snapshot }) {
+  const route = useLocalSearchParams<IncomeResultParams>();
+  const item = snapshot.finance.incomes.find((i) => i.incomeId === Number(route.id));
+  if (!item || route.month !== snapshot.month || Number(route.version) !== snapshot.home.version)
+    return <Page title="수입"><Action label="최신 내역 확인" onPress={goHome} /></Page>;
+  const { amount } = item;
+  const params = { name: item.name, category: incomeLabels[item.category], date: formatDotDate(item.date) };
+  const linked = snapshot.finance.goals.find((g) => g.goalId === item.goalId);
+  const goal = linked ? { ...goalSummary(linked), saved: linked.savedAmount - amount } : null;
   const progress = goal ? goalProgress(goal, amount) : null;
-
-  const income = MOCK_INCOME_FORM.monthlyIncome;
-  const spare = MOCK_INCOME_FORM.spare;
+  const income = snapshot.ledger.incomeTotal - amount;
+  const after = snapshot.home.summary!.available;
+  const spare = after - (item.goalId ? 0 : amount);
   const changes = [
     { label: '이번 달 총수입', before: income, after: income + amount, blue: false },
-    { label: '이번 달 여유 금액', before: spare, after: spare + amount, blue: true },
+    { label: '이번 달 여유 금액', before: spare, after, blue: true },
   ];
 
   return (
@@ -76,7 +84,7 @@ export default function IncomeResultScreen() {
             <View style={styles.darkHeader}>
               <Text style={styles.darkTitle} numberOfLines={1}>
                 {goal.title}
-                {goal.daysLeft != null ? ` · D-${goal.daysLeft}` : ''}
+                {goal.daysLeft != null ? ` · ${dDay(goal.daysLeft)}` : ''}
               </Text>
               <Text style={styles.darkMuted}>목표 {won(goal.target)}</Text>
             </View>

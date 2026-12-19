@@ -18,7 +18,7 @@ function getOrigin() {
 }
 
 const endpoints =
-  /^\/api\/v1\/months\/\d{4}-(0[1-9]|1[0-2])\/(home|sample|plan(\/preview)?|adjustments|expenses(\/\d+)?|events(\/preview|\/\d+(\/settlement(\/preview)?)?)?)$/;
+  /^\/api\/v1\/months\/\d{4}-(0[1-9]|1[0-2])\/(home|sample|finance|plan(\/preview)?|adjustments|(expenses|incomes|fixed-expenses)(\/\d+)?|events(\/preview|\/\d+(\/settlement(\/preview)?)?)?|goals(\/\d+(\/(primary|history|deposits|tips))?)?|auto-saving(\/execute)?|savings\/(tips|comparison)|records(\?filter=(ALL|INCOME|EXPENSE))?|calendar\/google(\?pageToken=[^&#\s]{1,4096})?)$/;
 
 config.server.enhanceMiddleware = (middleware, server) => {
   const next = enhance ? enhance(middleware, server) : middleware;
@@ -45,7 +45,19 @@ config.server.enhanceMiddleware = (middleware, server) => {
       for (const key of ['x-plan-version', 'content-type']) {
         if (req.headers[key]) headers[key] = req.headers[key];
       }
-      const response = await fetch(new URL(req.url, origin), {
+      const target = new URL(req.url, origin);
+      if (target.pathname.endsWith('/calendar/google')) {
+        if (req.method !== 'GET' || !req.headers.authorization?.startsWith('Bearer ')) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ code: 'CALENDAR_AUTH', message: 'Google 인증이 필요해요.' }));
+        }
+        if (target.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
+          res.writeHead(403, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ code: 'HTTPS_REQUIRED', message: '캘린더 연결에는 HTTPS가 필요해요.' }));
+        }
+        headers.authorization = req.headers.authorization;
+      }
+      const response = await fetch(target, {
         method: req.method,
         headers,
         redirect: 'error',

@@ -4,13 +4,15 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BottomSheet } from '@/components/bottom-sheet';
 import { PrimaryButton, RadioCard } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { goalProgress, INCOME_GOALS, MAIN_GOAL_ID } from '@/data/income-mock';
+import type { GoalSummary } from '@/data/mock';
+import { goalProgress } from '@/data/income-mock';
 import { formatNumber, won } from '@/utils/format';
 
 /** 라디오 "선택 안 함" */
 const NO_GOAL = '__none__';
 
 type Props = {
+  goals: GoalSummary[];
   visible: boolean;
   /** 입력 화면에서 이미 고른 목표 id (없으면 null) */
   linkedGoalId: string | null;
@@ -23,8 +25,8 @@ type Props = {
 };
 
 /** [시트] 연결할 목표. 추가 지출의 "연결할 일정" 시트와 같은 방식 */
-export function GoalSheet({ visible, linkedGoalId, amount, onClose, onConfirm }: Props) {
-  const initial = linkedGoalId ?? MAIN_GOAL_ID;
+export function GoalSheet({ goals, visible, linkedGoalId, amount, onClose, onConfirm }: Props) {
+  const initial = linkedGoalId ?? goals.find((g) => g.isMain)?.id ?? NO_GOAL;
   const [draft, setDraft] = useState<string>(initial);
 
   // 열릴 때마다 선택 상태를 초기화 (렌더 중 이전 값 비교)
@@ -34,14 +36,14 @@ export function GoalSheet({ visible, linkedGoalId, amount, onClose, onConfirm }:
     if (visible) setDraft(initial);
   }
 
-  const selected = INCOME_GOALS.find((g) => g.id === draft);
+  const selected = goals.find((g) => g.id === draft);
   const progress = selected ? goalProgress(selected, amount) : null;
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <View style={styles.header}>
         <Text style={styles.title}>연결할 목표</Text>
-        <Text style={styles.sub}>진행 중인 저축 목표 · {INCOME_GOALS.length}개</Text>
+        <Text style={styles.sub}>진행 중인 저축 목표 · {goals.length}개</Text>
       </View>
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
@@ -51,7 +53,7 @@ export function GoalSheet({ visible, linkedGoalId, amount, onClose, onConfirm }:
           description="목표 연결 없이 이번 달 수입만 기록해요"
           onPress={() => setDraft(NO_GOAL)}
         />
-        {INCOME_GOALS.map((g) => {
+        {goals.map((g) => {
           const on = draft === g.id;
           return (
             <RadioCard
@@ -71,7 +73,7 @@ export function GoalSheet({ visible, linkedGoalId, amount, onClose, onConfirm }:
             <Text style={styles.noticeText}>
               {formatNumber(amount)}원을 {selected.title} 목표에 반영하면{'\n'}
               {progress.reached
-                ? `달성률이 ${progress.before}% → 100%로 목표를 달성해요.`
+                ? `달성률이 ${progress.before}% → ${progress.after}%로 목표를 달성해요.`
                 : `달성률이 ${progress.before}% → ${progress.after}%로 올라가요.`}
             </Text>
           </View>

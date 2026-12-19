@@ -17,6 +17,9 @@ import { save, type Snapshot } from '@/data/month-store';
 import { getSettlement, setReceipt } from '@/data/spending-review';
 import { optionDescription, remainingDays } from '@/data/month-views';
 import type { CutOption } from '@/data/spending-mock';
+import { choose } from '@/utils/actions';
+import { fundingOptions, distribute } from '@/data/adjustments';
+import type { Leftover } from '@/types/finance';
 import { labels } from '@/utils/category';
 import { formatNumber, won } from '@/utils/format';
 
@@ -28,7 +31,7 @@ function Choices({ snapshot }: { snapshot: Snapshot }) {
   const [settlement] = useState(() => (params.eventId ? getSettlement() : undefined));
   const [base] = useState(settlement?.base ?? snapshot);
   const { pending, error, run } = useTask();
-  const [id, select] = useState('');
+  const [selected, select] = useState<string[]>([]);
   const warning = base.home.warnings.find((w) => w.category === params.category);
   if ((params.eventId && String(settlement?.event.eventId) !== params.eventId) || (!warning && !settlement))
     return (
@@ -39,36 +42,67 @@ function Choices({ snapshot }: { snapshot: Snapshot }) {
   const p = settlement?.preview;
   const over = warning?.excess ?? Math.abs(p?.difference ?? 0);
   const stale = base.month !== snapshot.month || base.home.version !== snapshot.home.version;
-  const options = p?.options ?? warning?.options ?? [];
-  const chosen = options.find((o) => o.code === id);
+  const options = p?.options ?? (warning ? fundingOptions(base, warning) : []);
+  const picks = options.filter((o) => selected.includes(o.code));
+  const chosen = picks[0];
+  const split = warning && !p ? distribute(warning, picks, false) : undefined;
+  const full = warning && !p ? distribute(warning, picks, true) : undefined;
   const data = {
     remainingDays: remainingDays(base.month),
     subtitle: p
       ? '예상 ' +
-        won(p.expectedAmount) +
+        (p.expectedAmount === null ? '미입력' : won(p.expectedAmount)) +
         ' · 실제 ' +
         won(p.actualAmount) +
         ' · 조정 전 여유 ' +
         won(p.availableBeforeAdjustment)
-      : '예산을 조정할 방안을 하나 선택해 주세요.',
+      : '여러 항목을 선택해 초과분을 나눠 충당할 수 있어요.',
     options: options.map(
       (o): CutOption => ({
         id: o.code,
         title: o.label,
-        description: optionDescription(o),
-        amount: Math.max(Math.abs(o.savingDelta), ...Object.values(o.budgetDelta).map(Math.abs), 0),
+        description: p ? optionDescription(o) : '배분액 ' + won(split?.allocations.find((a) => a.optionCode === o.code)?.amount ??
+          (o.code === 'USE_AVAILABLE' ? over : o.totalCutAmount)),
+        amount: split?.allocations.find((a) => a.optionCode === o.code)?.amount ??
+          (o.totalCutAmount || Math.max(Math.abs(o.savingDelta), ...Object.values(o.budgetDelta).map(Math.abs), 0)),
         group: o.savingDelta || !Object.keys(o.budgetDelta).length ? 'same' : 'other',
       })
     ),
   };
-  const selected = id ? [id] : [];
-  const toggle = (code: string) => select(id === code ? '' : code);
-  const total = chosen?.availableAfter ?? p?.availableBeforeAdjustment ?? warning?.available ?? 0;
+  const toggle = (code: string) => select((prev) => prev.includes(code) ? prev.filter((id) => id !== code) :
+    p ? [code] : [...prev, code]);
+  const total = split?.after ?? chosen?.availableAfter ?? p?.availableBeforeAdjustment ?? warning?.available ?? 0;
   const recover = chosen?.savingDelta ?? 0;
   const travelAdd = chosen?.projectedRateAfter;
   const apply = () =>
     void run(async () => {
       if (!chosen || stale) return;
+      if (warning && !settlement && split && (picks.length > 1 || !warning.options.some((o) => o.code === chosen.code))) {
+        let allocation = split;
+        let leftover: Leftover | undefined;
+        if (full?.surplus) {
+          const decision = await choose('초과분을 충당하고 ' + won(full.surplus) + '을 더 줄일 수 있어요.', ['초과분만 충당', '남는 절감액도 배분']);
+          if (decision < 0) return;
+          if (decision === 1) {
+            const targets: { label: string; value: Leftover }[] = [
+              { label: '여유 금액으로 유지', value: { type: 'AVAILABLE' } },
+              ...base.finance.goals.map((g) => ({ label: g.name + ' 저축', value: { type: 'GOAL' as const, goalId: g.goalId } })),
+              ...base.home.categories.filter((c) => c.category !== warning.category && !selected.includes('CUT_' + c.category))
+                .map((c) => ({ label: labels[c.category] + ' 예산 증액', value: { type: 'CATEGORY' as const, category: c.category } })),
+            ];
+            const sources = picks.map((o) => o.label).join(' · ');
+            const target = targets[await choose(sources + '\n남는 ' + won(full.surplus) + ' 배분', targets.map((t) => t.label))];
+            if (!target) return;
+            allocation = full;
+            leftover = target.value;
+          }
+        }
+        const result = await save(base, (api, v) => api.split(v, warning.category, allocation.allocations, leftover));
+        const label = '초과분 ' + won(warning.excess) + ' 충당' + (result.leftoverAmount ? ' · 잔액 ' + won(result.leftoverAmount) + ' 배분' : '');
+        setReceipt({ base, option: { ...chosen, label, totalCutAmount: allocation.totalCut }, version: result.version });
+        router.replace('/spending/confirmed');
+        return;
+      }
       const result = await save(base, (api, v) =>
         settlement
           ? api.settle(v, settlement.event.eventId, settlement.preview.actualAmount, chosen.code)
@@ -103,7 +137,7 @@ function Choices({ snapshot }: { snapshot: Snapshot }) {
           {settlement ? settlement.event.title : warning && labels[warning.category] + ' 예산'}
           {'\n'}
           {p
-            ? p.difference === 0
+            ? p.difference === null ? '실제 지출 ' + won(p.actualAmount) : p.difference === 0
               ? '예상과 같아요'
               : won(over) + (p.difference > 0 ? ' 적게 썼어요' : ' 더 썼어요')
             : won(over) + ' 초과했어요'}
@@ -139,7 +173,7 @@ function Choices({ snapshot }: { snapshot: Snapshot }) {
             error ||
             (stale && !pending
               ? '최신 내역에서 다시 미리보기해 주세요.'
-              : !options.length
+              : warning && chosen && !split ? '초과분을 충당할 수 있도록 재원을 다시 선택해 주세요.' : !options.length
                 ? '사용 가능한 조정안이 없어요. 월 계획을 먼저 수정해 주세요.'
                 : '')
           }
@@ -147,7 +181,7 @@ function Choices({ snapshot }: { snapshot: Snapshot }) {
         <PrimaryButton
           label={p ? '정산 확정' : '선택한 방안 계획에 적용'}
           onPress={apply}
-          disabled={stale || pending || !chosen}
+          disabled={stale || pending || !chosen || (!!warning && !p && !split)}
         />
       </BottomBar>
     </View>

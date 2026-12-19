@@ -10,11 +10,16 @@ import { BottomBar, SCREEN_PADDING, ScreenHeader, goHome } from '@/components/sc
 import { Colors } from '@/constants/colors';
 import { SetupSheet, type Section } from '@/components/plan/setup-sheet';
 import { MonthView, Notice, useTask } from '@/components/month-ui';
-import { save as persist, type Snapshot } from '@/data/month-store';
+import { requestPreview, save as persist, type Snapshot } from '@/data/month-store';
 import { planTotals } from '@/data/plan-store';
 import { savingsData } from '@/data/month-views';
 import { categories, type Category as CategoryKey, type Plan } from '@/types/api';
-import { labels, blankPlan } from '@/utils/category';
+import { choose } from '@/utils/actions';
+import { todayKey } from '@/utils/date';
+import { scheduleLabel } from '@/utils/plan';
+import type { FixedCycle } from '@/data/plan-mock';
+import type { Fixed } from '@/types/finance';
+import { labels, blankPlan, editablePlan } from '@/utils/category';
 import { formatNumber, won } from '@/utils/format';
 type VariableMeta = { key: CategoryKey; name: string; lastMonth: number; spent: number; recommended?: number };
 
@@ -22,14 +27,14 @@ type VariableMeta = { key: CategoryKey; name: string; lastMonth: number; spent: 
 // [계획] 이번 달 지출 계획
 // ---------------------------------------------------------------------------
 export default function PlanScreen() {
-  return <MonthView allowEmpty>{(snapshot) => <Editor snapshot={snapshot} />}</MonthView>;
+  return <MonthView allowEmpty>{(snapshot) => <Editor key={snapshot.month} snapshot={snapshot} />}</MonthView>;
 }
 
 function Editor({ snapshot }: { snapshot: Snapshot }) {
   const params = useLocalSearchParams<{ edit?: string; reduce?: string; version?: string }>();
   const [base, setBase] = useState(snapshot);
   const [draft, setDraft] = useState<Plan>(() => {
-    const plan = base.home.plan ?? blankPlan();
+    const plan = base.home.plan ? editablePlan(base.home.plan) : blankPlan();
     if (!params.reduce || Number(params.version) !== base.home.version) return plan;
     const budget = { ...plan.budget };
     for (const tip of savingsData(base).tips)
@@ -43,7 +48,53 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
   const { pending, error, run } = useTask();
   const stale = base.home.version !== snapshot.home.version;
   const totals = planTotals(draft, base);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(base.home.plan);
+  const dirty = !base.home.plan || JSON.stringify(draft) !== JSON.stringify(editablePlan(base.home.plan));
+  // 고정비·자동 저축을 저장하면 최신 합계를 표시하되, 다른 곳에서 변경한 경우 작성 중인 계획은 유지한다.
+  if (stale && !dirty) {
+    setBase(snapshot);
+    setDraft(snapshot.home.plan ? editablePlan(snapshot.home.plan) : blankPlan());
+    suggest(undefined);
+  }
+  const auto = base.finance.autoSaving;
+  const primary = base.finance.goals.find((g) => g.primary);
+  const guard = () => {
+    if (stale) throw new Error('먼저 최신 계획을 불러와 주세요.');
+    if (dirty) throw new Error('먼저 변경한 월 계획을 저장해 주세요.');
+  };
+  const openFixed = (item?: Fixed) => void run(async () => {
+    guard();
+    if (!item) return router.push('/plan/add-fixed');
+    const { items } = await requestPreview(base, (api) => api.fixedExpenses());
+    const fixed = items.find((row) => row.fixedId === item.fixedId);
+    if (!fixed) throw new Error('이미 삭제된 고정 지출이에요.');
+    router.push({ pathname: '/plan/add-fixed', params: { id: fixed.fixedId } });
+  });
+  const removeFixed = (item: Fixed) => void run(async () => {
+    guard();
+    if (await choose(item.name + ' 고정 지출을 삭제할까요?', ['삭제']) === 0)
+      await persist(base, (api, v) => api.deleteFixed(v, item.fixedId));
+  });
+  const toggleAuto = (on: boolean) => void run(async () => {
+    guard();
+    if (on && !primary) throw new Error('저축 목표를 먼저 등록해 주세요.');
+    let target = primary;
+    if (on && base.finance.goals.length > 1) {
+      const index = await choose('자동 저축할 목표', base.finance.goals.map((g) => g.name));
+      if (index < 0) return;
+      target = base.finance.goals[index];
+    }
+    await persist(base, (api, v) => api.setAutoSaving(v, on ? target!.goalId : null));
+  });
+  const canExecute = auto.enabled && !auto.processedOn && base.month < todayKey().slice(0, 7);
+  const execute = () => void run(async () => {
+    guard();
+    if (!canExecute) return;
+    const { item } = await requestPreview(base, (api) => api.autoSaving());
+    const goal = base.finance.goals.find((g) => g.goalId === item.goalId);
+    if (!goal || !item.enabled || item.processedOn) throw new Error('자동 저축 설정을 다시 확인해 주세요.');
+    if (await choose(goal.name + '에 남은 여유 금액을 지금 적립할까요?', ['적립']) === 0)
+      await persist(base, (api, v) => api.executeAutoSaving(v));
+  });
   const [sheetKey, setSheetKey] = useState<CategoryKey | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const variableMeta: VariableMeta[] = categories.map((key) => ({
@@ -65,11 +116,19 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
     void run(async () => {
       if (stale) {
         setBase(snapshot);
-        setDraft(snapshot.home.plan ?? blankPlan());
+        setDraft(snapshot.home.plan ? editablePlan(snapshot.home.plan) : blankPlan());
         suggest(undefined);
         return;
       }
-      await persist(base, (api, v) => api.savePlan(v, draft));
+      if (primary && !draft.goal) {
+        const { goal: _goal, ...original } = editablePlan(base.home.plan!);
+        const { goal: _next, ...next } = draft;
+        if (JSON.stringify(original) !== JSON.stringify(next))
+          throw new Error('목표 삭제는 다른 계획 변경과 따로 저장해 주세요.');
+        await persist(base, (api, v) => api.deleteGoal(v, primary.goalId));
+      } else {
+        await persist(base, (api, v) => api.savePlan(v, draft));
+      }
       goHome();
     });
   return (
@@ -101,12 +160,26 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>고정 지출</Text>
-          <Pressable onPress={() => router.push('/plan/add-fixed')} hitSlop={10} accessibilityRole="button">
+          <Pressable onPress={() => openFixed()} hitSlop={10} accessibilityRole="button">
             <Text style={styles.addLink}>+ 항목 추가</Text>
           </Pressable>
         </View>
         <View style={[styles.card, styles.fixedCard]}>
-          <Text style={styles.fixedDesc}>고정비는 월 예산에 직접 포함해 주세요.</Text>
+          {!base.finance.fixedExpenses.length && <Text style={styles.fixedDesc}>등록한 고정 지출이 없어요.</Text>}
+          {base.finance.fixedExpenses.map((item, i) => (
+            <Pressable key={item.fixedId} style={[styles.fixedRow, i > 0 && styles.fixedRowDivider]}
+              accessibilityRole="button" accessibilityHint="눌러서 수정, 길게 눌러 삭제"
+              onPress={() => openFixed(item)} onLongPress={() => removeFixed(item)}>
+              <View style={styles.flex}>
+                <Text style={styles.fixedName}>{item.name}</Text>
+                <Text style={styles.fixedDesc}>
+                  {scheduleLabel(item.cycle.toLowerCase() as FixedCycle, item.payMonth ?? item.payDay)} · {won(item.amount)}
+                  {item.includedInBudget ? ' · 예산 포함' : ''}
+                </Text>
+              </View>
+              <Text style={styles.fixedAmount}>{won(item.monthlyAmount)}</Text>
+            </Pressable>
+          ))}
         </View>
 
         <View style={[styles.card, styles.autoSave]}>
@@ -114,14 +187,16 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
             <Text style={styles.autoSaveTitle} onPress={() => open('goal')}>
               저축 목표 수정 ›
             </Text>
-            <Text style={styles.autoSaveDesc}>
-              {draft.goal ? draft.goal.name + ' · 월 ' + won(totals.saving) : '저축 목표를 설정해 주세요.'} · 자동 저축
-              미지원
+            <Text style={styles.autoSaveDesc} onPress={canExecute ? execute : undefined}>
+              {auto.processedOn ? won(auto.amount) + ' 자동 저축 완료'
+                : auto.enabled ? base.finance.goals.find((g) => g.goalId === auto.goalId)?.name + (canExecute ? ' · 지금 적립하기' : ' · 월말 자동 저축')
+                : '여유 금액 자동 저축'}
             </Text>
           </View>
           <Switch
-            value={false}
-            disabled
+            value={auto.enabled}
+            onValueChange={toggleAuto}
+            disabled={pending || !!auto.processedOn}
             trackColor={{ true: Colors.primary, false: Colors.track }}
             ios_backgroundColor={Colors.track}
             thumbColor={Colors.surface}
@@ -179,8 +254,8 @@ function SummaryCard({ totals }: { totals: ReturnType<typeof planTotals> }) {
         <Text style={styles.summaryIncome}>{won(totals.income)}</Text>
       </View>
       <View style={styles.summaryRow}>
-        <Text style={styles.summaryLabel}>− 일정 · 저축</Text>
-        <Text style={styles.summaryValue}>{won(totals.events + totals.saving)}</Text>
+        <Text style={styles.summaryLabel}>− 고정비 · 일정 · 저축</Text>
+        <Text style={styles.summaryValue}>{won(totals.fixed + totals.events + totals.saving)}</Text>
       </View>
       <View style={styles.summaryRow}>
         <Text style={styles.summaryLabel}>− 변동 지출 계획</Text>

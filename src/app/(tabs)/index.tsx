@@ -24,6 +24,7 @@ const EXPENSE_ICONS = {
   DAILY: { ios: 'cart', android: 'shopping_cart' },
   HOBBY: { ios: 'figure.run', android: 'fitness_center' },
   EVENT: { ios: 'calendar', android: 'calendar_month' },
+  SOCIAL: { ios: 'person.2', android: 'group' },
   CAFE: { ios: 'cup.and.saucer', android: 'local_cafe' },
 } as const;
 
@@ -87,7 +88,7 @@ function CardHeader({ title, children }: { title: string; children?: ReactNode }
 
 function GoalCard({ goal }: { goal: HomeData['goal'] }) {
   const openGoals = () =>
-    goal.target ? router.navigate('/goals') : router.push({ pathname: '/plan', params: { edit: 'goal' } });
+    goal.target ? router.navigate({ pathname: '/goals', params: { goal: goal.id, nonce: String(Date.now()) } }) : router.push({ pathname: '/plan', params: { edit: 'goal' } });
   return (
     <Pressable onPress={openGoals} accessibilityRole="button" accessibilityLabel="목표 보기" style={styles.card}>
       <CardHeader title="목표">
@@ -101,7 +102,7 @@ function GoalCard({ goal }: { goal: HomeData['goal'] }) {
       <View style={styles.goalTitleRow}>
         <Text style={styles.goalTitle}>{goal.title}</Text>
         <View style={styles.dDay}>
-          <Text style={styles.dDayText}>{goal.target ? dDay(goal.daysLeft) : '미설정'}</Text>
+          <Text style={styles.dDayText}>{goal.target ? (goal.daysLeft === null ? '기한 없음' : dDay(goal.daysLeft)) : '미설정'}</Text>
         </View>
       </View>
 

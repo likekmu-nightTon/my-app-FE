@@ -1,4 +1,8 @@
-import { useMonth } from '@/data/month-store';
+import { router, useLocalSearchParams } from 'expo-router';
+import { MonthView, Notice, useTask } from '@/components/month-ui';
+import { save, type Snapshot } from '@/data/month-store';
+import { previewFixed } from '@/data/plan-store';
+import type { FixedInput } from '@/types/finance';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -25,20 +29,24 @@ const monthlyOf = (amount: number, cycle: FixedCycle) =>
   cycle === 'yearly' ? Math.floor(amount / 12) : cycle === 'weekly' ? amount * 4 : amount;
 
 const defaults = { name: '', category: 'telecom' as const, amount: '', cycle: 'monthly' as const, payday: 1 };
-const MAX_DIGITS = 9;
+const MAX_DIGITS = 13;
 
 // ---------------------------------------------------------------------------
 // [고정 추가] 고정 지출 추가
 // ---------------------------------------------------------------------------
 export default function AddFixedScreen() {
-  const { data } = useMonth();
-
-  const [name, setName] = useState(defaults.name);
-  const [category, setCategory] = useState<FixedCategory>(defaults.category);
-  /** 숫자만 담는다 (콤마·"원" 없이) */
-  const [amountDigits, setAmountDigits] = useState(String(defaults.amount));
-  const [cycle, setCycle] = useState<FixedCycle>(defaults.cycle);
-  const [payday, setPayday] = useState(defaults.payday);
+  return <MonthView>{(data) => <FixedForm key={data.home.version} data={data} />}</MonthView>;
+}
+function FixedForm({ data }: { data: Snapshot }) {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const item = data.finance.fixedExpenses.find((f) => f.fixedId === Number(id));
+  const { pending, run, error } = useTask();
+  const [name, setName] = useState(item?.name ?? defaults.name);
+  const [category, setCategory] = useState<FixedCategory>((item?.category.toLowerCase() as FixedCategory) ?? defaults.category);
+  const [amountDigits, setAmountDigits] = useState(String(item?.amount ?? defaults.amount));
+  const [cycle, setCycle] = useState<FixedCycle>((item?.cycle.toLowerCase() as FixedCycle) ?? defaults.cycle);
+  const [payday, setPayday] = useState(item?.payMonth ?? item?.payDay ?? defaults.payday);
+  const [included, setIncluded] = useState(item?.includedInBudget ?? false);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const amount = Number(amountDigits || '0');
@@ -59,16 +67,28 @@ export default function AddFixedScreen() {
 
   // 추가 전 / 후 비교 (지금 [계획] draft 기준)
   const before = {
-    fixed: 0,
+    fixed: data.finance.totals?.fixedCost ?? 0,
     spare: data?.home.summary?.available ?? 0,
     goalBudget: data?.home.plan?.goal?.monthlySaving ?? 0,
   };
   const added = monthlyOf(amount, cycle);
-  const after = { fixed: before.fixed + added, spare: before.spare - added, goalBudget: before.goalBudget };
+  const eligible = category === 'transport' || category === 'subscription';
+  const input: FixedInput = {
+    name: name.trim(), amount, category: category.toUpperCase() as FixedInput['category'],
+    cycle: cycle.toUpperCase() as FixedInput['cycle'],
+    payDay: cycle === 'yearly' ? (item?.payMonth === payday ? item.payDay : 1) : payday,
+    payMonth: cycle === 'yearly' ? payday : null, includedInBudget: eligible && included,
+  };
+  const after = { ...previewFixed(data, { ...input, monthlyAmount: added, fixedId: item?.fixedId ?? 0 }), goalBudget: before.goalBudget };
+  const submit = () => void run(async () => {
+    if (id && !item) throw new Error('이미 삭제된 고정비예요.');
+    await save(data, (api, v) => api.saveFixed(v, input, item?.fixedId));
+    router.back();
+  });
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="고정 지출 추가" />
+      <ScreenHeader title={item ? '고정 지출 수정' : '고정 지출 추가'} />
 
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
@@ -76,7 +96,9 @@ export default function AddFixedScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
-          <Text style={styles.intro}>고정비는 미리보기만 가능해요. 월 지출 계획에 직접 포함해 주세요.</Text>
+          <Text style={styles.intro} accessibilityRole={eligible ? 'button' : undefined} onPress={eligible ? () => setIncluded(!included) : undefined}>
+            {eligible ? (included ? '기존 예산에 포함 · 눌러서 별도 계산' : '별도 고정비 · 눌러서 기존 예산에 포함') : '반복 지출을 월 단위로 환산해 계획에 반영해요.'}
+          </Text>
 
           <Text style={[styles.label, styles.firstLabel]}>항목 이름</Text>
           <TextInput
@@ -165,7 +187,8 @@ export default function AddFixedScreen() {
         </ScrollView>
 
         <BottomBar>
-          <PlanButton label="고정 지출 저장 미지원" disabled onPress={() => {}} />
+          <Notice text={error} />
+          <PlanButton label={item ? '고정 지출 수정' : '고정 지출 저장'} disabled={!name.trim() || amount < 1 || pending} onPress={submit} />
         </BottomBar>
       </KeyboardAvoidingView>
 
