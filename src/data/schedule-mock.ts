@@ -71,12 +71,40 @@ export const MOCK_RESULT_B = {
   ],
 };
 
+/** [변경된 계획] 결과 B에서 방안을 고른 뒤 */
+export const MOCK_CHANGED_PLAN = {
+  changes: [
+    { label: '약속 · 행사', before: 120000, after: 145000 },
+    { label: '식비', before: 220000, after: 195000 },
+  ],
+  actionTip: '식비 실천 방안: 배달 주 2회 → 1회',
+  /** 첫 줄(이번 일정)은 route params로 채우고, 나머지는 캘린더의 다른 일정 */
+  otherEvents: [
+    { id: 'e2', date: '12/25', title: '크리스마스 약속', amount: null as number | null },
+    { id: 'e3', date: '12/31', title: '가족 외식', amount: null as number | null },
+  ],
+  monthlySpare: 120000,
+  monthlySpareNote: '고정 지출과 카테고리 계획을 빼고 남는 돈이에요',
+  goal: {
+    name: '오사카 여행',
+    dDay: 48,
+    target: 600000,
+    saved: 390000,
+  },
+};
+
 /** 결과 화면으로 넘기는 route params */
 export type ScheduleResultParams = {
   name: string;
   date: string;
   category: string;
   amount: string;
+};
+
+/** 변경된 계획 화면으로 넘기는 route params */
+export type ChangedPlanParams = ScheduleResultParams & {
+  /** 결과 B에서 고른 방안 id */
+  option: string;
 };
 
 /** "2026. 12. 22 (화)" → "12/22". 형식이 다르면 입력값 그대로. */

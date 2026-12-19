@@ -59,9 +59,18 @@ export function RadioCard({
 }
 
 /** 구간 막대. 각 구간은 total 대비 비율로 그리고, 남는 부분은 트랙 색. */
-export function SegmentBar({ total, segments }: { total: number; segments: { value: number; color: ColorValue }[] }) {
+export function SegmentBar({
+  total,
+  segments,
+  trackColor,
+}: {
+  total: number;
+  segments: { value: number; color: ColorValue }[];
+  /** 남는 부분 색. 기본은 연회색 트랙 */
+  trackColor?: ColorValue;
+}) {
   return (
-    <View style={styles.bar}>
+    <View style={[styles.bar, trackColor != null && { backgroundColor: trackColor }]}>
       {segments.map((s, i) => (
         <View
           key={i}
