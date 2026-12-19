@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
@@ -19,6 +19,7 @@ import { Icon } from '@/components/icon';
 import { ProgressBar } from '@/components/progress-bar';
 import { FAB_LIFT } from '@/components/tab-bar';
 import { Colors } from '@/constants/colors';
+import { applyTips, resolveGoalId } from '@/data/goal-store';
 import {
   MOCK_SAVINGS,
   type BudgetCategory,
@@ -53,6 +54,8 @@ type SavingsParams = {
   tab?: string;
   /** 같은 tab 값으로 다시 들어와도 다시 맞추도록 매번 바뀌는 값 */
   nonce?: string;
+  /** 방안을 적용할 목표 id (목표 화면의 "절약 방안 보기"). 없으면 대표 목표에 적용 */
+  goalId?: string;
 };
 
 const SEGMENT_COLORS: Record<SummarySegmentTone, ColorValue> = {
@@ -161,9 +164,27 @@ export default function SavingsScreen() {
 
   const applySelected = () => {
     const tips = data.tips.filter((t) => selected.has(t.id));
-    console.log('[savings] 계획에 적용', tips);
+    const fromGoal = params.goalId;
     Alert.alert(`방안 ${tips.length}개를 계획에 적용했어요`, undefined, [
-      { text: '확인', onPress: () => setSelected(new Set()) },
+      {
+        text: '확인',
+        onPress: () => {
+          const goalId = resolveGoalId(fromGoal);
+          applyTips(
+            goalId,
+            tips.map((t) => ({ id: t.id, title: t.title, amount: t.amount })),
+          );
+          setSelected(new Set());
+          if (!fromGoal) return;
+          // 사용한 goalId는 지워서, 나중에 하단 탭으로 다시 들어왔을 때 예전 목표로 적용되지 않게 한다
+          router.setParams({ goalId: undefined });
+          // 목표 탭에서 그 목표를 선택하고 "달성 계획" 카드까지 스크롤
+          router.navigate({
+            pathname: '/goals',
+            params: { goal: goalId, focus: 'plan', nonce: String(Date.now()) },
+          });
+        },
+      },
     ]);
   };
 
