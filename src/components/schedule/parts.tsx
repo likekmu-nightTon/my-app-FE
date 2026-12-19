@@ -11,7 +11,8 @@ import { Colors } from '@/constants/colors';
 // ---------------------------------------------------------------------------
 
 /** "<" + 굵은 제목. 뒤로 가기. */
-export function ScreenHeader({ title }: { title: string }) {
+/** title을 빼면 뒤로가기만 보인다. 헤더 높이는 뒤로가기 버튼(32)이 정하므로 그대로 유지된다. */
+export function ScreenHeader({ title }: { title?: string }) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
@@ -23,7 +24,7 @@ export function ScreenHeader({ title }: { title: string }) {
         style={styles.back}>
         <Icon name={{ ios: 'chevron.left', android: 'chevron_left' }} size={18} color={Colors.text} />
       </Pressable>
-      <Text style={styles.headerTitle}>{title}</Text>
+      {title ? <Text style={styles.headerTitle}>{title}</Text> : null}
     </View>
   );
 }

@@ -154,14 +154,6 @@ export default function AddScheduleScreen() {
             />
           </Field>
 
-          <View style={styles.budgetInfo}>
-            <Text style={styles.budgetInfoText}>
-              {category} 카테고리 남은 예산{' '}
-              <Text style={styles.bold}>{formatNumber(data.remainingBudget)}원</Text>
-              <Text style={styles.muted}> (계획 {formatNumber(data.plannedBudget)} 중)</Text>
-            </Text>
-          </View>
-
           <View style={styles.submit}>
             <PrimaryButton label="지출 적정성 확인하기" onPress={checkSpending} disabled={!canSubmit} />
           </View>
@@ -225,6 +217,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: Colors.dashed,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -247,6 +240,7 @@ const styles = StyleSheet.create({
     height: 50,
     borderWidth: 1,
     borderColor: Colors.inputBorder,
+    borderRadius: 16,
     paddingHorizontal: 16,
     fontSize: 18,
     fontWeight: '700',
@@ -287,26 +281,8 @@ const styles = StyleSheet.create({
     color: Colors.surface,
   },
 
-  budgetInfo: {
-    marginTop: 20,
-    backgroundColor: Colors.infoSoft,
-    paddingHorizontal: 16,
-    paddingVertical: 18,
-  },
-  budgetInfoText: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: Colors.text,
-  },
-  bold: {
-    fontWeight: '700',
-  },
-  muted: {
-    color: Colors.textSecondary,
-  },
-
   submit: {
-    marginTop: 24,
+    marginTop: 28,
   },
   wireLink: {
     marginTop: 18,
