@@ -22,4 +22,11 @@ export const Colors = {
   infoSoft: '#EEF3FF',
   lastMonthBar: '#C9CDD3',
   border: '#D9DDE2',
+  // 추가 일정 화면
+  segmentUsed: '#4B4F58',
+  inputBorder: '#DADDE1',
+  chipBorder: '#E1E4E8',
+  dashed: '#C4C9D0',
+  successSoft: '#ECF1FE',
+  dangerCircle: '#FDEEE7',
 } as const;
