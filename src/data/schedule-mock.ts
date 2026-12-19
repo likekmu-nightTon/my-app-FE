@@ -1,0 +1,89 @@
+// ---------------------------------------------------------------------------
+// 추가 일정 흐름 mock 데이터. 나중에 백엔드 응답으로 그대로 교체한다.
+// 화면은 이 객체들만 읽어서 그린다.
+// ---------------------------------------------------------------------------
+
+export type CalendarEvent = {
+  id: string;
+  title: string;
+  /** 카드에 보이는 짧은 일시 */
+  when: string;
+  /** 선택 시 날짜 입력칸에 채울 값 */
+  date: string;
+};
+
+export const SCHEDULE_CATEGORIES = ['약속 · 행사', '식비', '취미', '쇼핑 · 꾸밈', '기타'] as const;
+export type ScheduleCategory = (typeof SCHEDULE_CATEGORIES)[number];
+
+/** [추가 일정] 화면 */
+export const MOCK_SCHEDULE_FORM = {
+  calendarSource: 'Google 캘린더',
+  events: [
+    { id: 'e1', title: '동기 송년회', when: '12/22 (화) 19:00 · 강남역', date: '2026. 12. 22 (화)' },
+    { id: 'e2', title: '크리스마스 약속', when: '12/25 (금) 13:00', date: '2026. 12. 25 (금)' },
+  ] satisfies CalendarEvent[],
+  defaultCategory: '약속 · 행사' as ScheduleCategory,
+  defaultAmount: 30000,
+  /** 카테고리 남은 예산 안내 (금액은 고정 mock) */
+  remainingBudget: 80000,
+  plannedBudget: 120000,
+  /** 와이어프레임 링크로 결과 B에 넘길 예상 금액 */
+  overBudgetSampleAmount: 105000,
+};
+
+/** [결과 A] 예산 안 */
+export const MOCK_RESULT_A = {
+  title: '예산 안에서 쓸 수 있어요',
+  expectedSpend: 30000,
+  categoryRemaining: 80000,
+  bar: {
+    total: 120000,
+    used: 40000,
+    thisEvent: 30000,
+    left: 50000,
+  },
+  afterRegister: {
+    categoryLabel: '약속 · 행사 남은 예산',
+    before: 80000,
+    after: 50000,
+    monthlySpare: 120000,
+    tip: '비슷한 송년회는 지난달 평균 34,000원을 썼어요. 2차는 미리 정해두면 좋아요.',
+  },
+};
+
+/** [결과 B] 예산 초과 */
+export const MOCK_RESULT_B = {
+  overAmount: 25000,
+  expectedSpend: 105000,
+  categoryRemaining: 80000,
+  bar: {
+    total: 105000,
+    remaining: 80000,
+    over: 25000,
+  },
+  impact: {
+    goalName: '오사카 여행',
+    before: 510000,
+    after: 485000,
+  },
+  options: [
+    { id: 'from-food', title: '식비에서 25,000원 옮기기', description: '배달을 주 1회 줄이면 남은 12일 동안 충분히 아낄 수 있어요' },
+    { id: 'from-shopping', title: '쇼핑 · 꾸밈에서 25,000원 옮기기', description: '이번 달 쇼핑 · 꾸밈 남은 예산 40,000원' },
+    { id: 'lower-budget', title: '이 일정 예산을 80,000원으로 낮추기', description: '1차만 참석하거나 N빵 한도를 정해두기' },
+    { id: 'from-spare', title: '여유 금액에서 쓰기', description: '여행 예산이 25,000원 줄어요' },
+  ],
+};
+
+/** 결과 화면으로 넘기는 route params */
+export type ScheduleResultParams = {
+  name: string;
+  date: string;
+  category: string;
+  amount: string;
+};
+
+/** "2026. 12. 22 (화)" → "12/22". 형식이 다르면 입력값 그대로. */
+export const toShortDate = (date: string) => {
+  const m = date.match(/\d{4}\.\s*(\d{1,2})\.\s*(\d{1,2})/);
+  return m ? `${Number(m[1])}/${Number(m[2])}` : date;
+};

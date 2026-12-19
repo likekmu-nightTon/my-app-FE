@@ -1,0 +1,44 @@
+import { router } from 'expo-router';
+import { Tabs } from 'expo-router/js-tabs';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { AddMenuLayer, type AddMenuItemKey } from '@/components/add-menu';
+import { TabBar } from '@/components/tab-bar';
+
+export default function TabsLayout() {
+  // + 메뉴 열림 상태: 탭 레이아웃 수준에서 관리 → 모든 탭에서 공유
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+
+  const handleSelect = (key: AddMenuItemKey) => {
+    setAddMenuOpen(false);
+    if (key === 'schedule') {
+      router.push('/schedule');
+      return;
+    }
+    console.log('[add-menu] selected:', key);
+  };
+
+  return (
+    <View style={styles.root}>
+      <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <TabBar {...props} />}>
+        <Tabs.Screen name="index" options={{ title: '홈' }} />
+        <Tabs.Screen name="savings" options={{ title: '절약' }} />
+        <Tabs.Screen name="calendar" options={{ title: '캘린더' }} />
+        <Tabs.Screen name="goals" options={{ title: '목표' }} />
+      </Tabs>
+      <AddMenuLayer
+        open={addMenuOpen}
+        onToggle={() => setAddMenuOpen((v) => !v)}
+        onClose={() => setAddMenuOpen(false)}
+        onSelect={handleSelect}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+});
