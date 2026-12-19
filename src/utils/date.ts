@@ -31,3 +31,14 @@ export const parseDotDate = (text: string) => {
   const m = text.match(/(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})/);
   return m ? dateKey(Number(m[1]), Number(m[2]), Number(m[3])) : null;
 };
+
+export const todayKey = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
+export const defaultDay = (month: string) => (todayKey().startsWith(month) ? todayKey() : month + '-01');
+export const dDay = (days: number) => (days === 0 ? 'D-Day' : days > 0 ? 'D-' + days : 'D+' + -days);
+export function shifted(month: string, delta: number) {
+  const [y, m] = month.split('-').map(Number);
+  const date = new Date(y, m - 1 + delta, 1);
+  return date.getFullYear() < 1000 || date.getFullYear() > 9999
+    ? month
+    : dateKey(date.getFullYear(), date.getMonth() + 1, 1).slice(0, 7);
+}

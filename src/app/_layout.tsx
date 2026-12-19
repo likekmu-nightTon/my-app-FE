@@ -1,3 +1,6 @@
+import { useEffect } from 'react';
+import { AppState } from 'react-native';
+import { loadMonth } from '@/data/month-store';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
@@ -12,6 +15,13 @@ import { Colors } from '@/constants/colors';
  * - plan/*: 탭바 없이 위에 쌓이는 지출 계획 흐름
  */
 export default function RootLayout() {
+  useEffect(() => {
+    void loadMonth();
+    const subscription = AppState.addEventListener('change', (status) => {
+      if (status === 'active') void loadMonth();
+    });
+    return () => subscription.remove();
+  }, []);
   return (
     <>
       <StatusBar style="dark" />
