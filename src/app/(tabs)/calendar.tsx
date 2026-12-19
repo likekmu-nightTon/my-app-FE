@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'rea
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MonthView } from '@/components/month-ui';
+import { AmountSheet } from '@/components/calendar/amount-sheet';
 import { EventCard } from '@/components/calendar/event-card';
 import { MonthCalendar, type DotTone } from '@/components/calendar/month-calendar';
 import { SCREEN_PADDING } from '@/components/schedule/parts';
@@ -11,6 +12,7 @@ import { Colors } from '@/constants/colors';
 import type { CalendarEvent } from '@/data/calendar-mock';
 import { eventDots } from '@/data/calendar-store';
 import { loadMonth, type Snapshot } from '@/data/month-store';
+import type { MonthEvent } from '@/types/api';
 import { defaultDay, shifted, todayKey, parseDateKey } from '@/utils/date';
 import { eventLabels } from '@/utils/category';
 import { won } from '@/utils/format';
@@ -30,6 +32,9 @@ function Calendar({ snapshot }: { snapshot: Snapshot }) {
   const TODAY = todayKey();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [selected, setSelected] = useState(paramDate ?? defaultDay(month));
+  // 금액 시트: 닫히는 애니메이션 동안 내용을 유지하려고 일정과 열림 상태를 따로 둔다
+  const [sheetEvent, setSheetEvent] = useState<MonthEvent | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const view = parseDateKey(month + '-01');
   const selectionKey = month + '|' + params.nonce + '|' + paramDate;
   const [previousKey, setPreviousKey] = useState(selectionKey);
@@ -54,12 +59,24 @@ function Calendar({ snapshot }: { snapshot: Snapshot }) {
     settled: e.actualAmount !== null,
     categoryLabel: [e.category && eventLabels[e.category], e.actualAmount !== null ? '정산 완료' : e.expectedAmount === null ? '예상 미입력' : '예상 지출'].filter(Boolean).join(' · '),
   }));
+  type Card = (typeof events)[number];
   const upcoming = events.filter((e) => e.date >= TODAY);
   const expectedTotal = upcoming.reduce((s, e) => s + (e.settled ? 0 : e.amount ?? 0), 0);
   const neededCount = events.filter((e) => !e.settled && e.date < TODAY).length;
   const dayEvents = events.filter((e) => e.date === selected);
   const dayIsPast = selected < TODAY;
-  const renderCards = (list: CalendarEvent[], past = false) => (
+  // 아직 지나지 않은 일정(오늘보다 뒤)은 예상 지출 입력, 오늘·지난 일정과 정산된 일정은 정산으로 간다.
+  const isUpcoming = (e: Card) => e.date > TODAY && !e.settled;
+  const pressAmount = (e: Card) => {
+    const source = snapshot.events.find((x) => String(x.eventId) === e.id);
+    if (source && isUpcoming(e)) {
+      setSheetEvent(source);
+      setSheetOpen(true);
+    } else {
+      router.push({ pathname: '/spending', params: { eventId: e.id } });
+    }
+  };
+  const renderCards = (list: Card[], past = false) => (
     <View style={styles.cards}>
       {list.map((e) => (
         <EventCard
@@ -68,7 +85,8 @@ function Calendar({ snapshot }: { snapshot: Snapshot }) {
           categoryName={e.categoryLabel ?? ''}
           past={past}
           onEdit={() => router.push({ pathname: '/schedule', params: { id: e.id } })}
-          onPressAmount={() => router.push({ pathname: '/spending', params: { eventId: e.id } })}
+          amountAction={isUpcoming(e) ? '예상 지출 입력' : '정산'}
+          onPressAmount={() => pressAmount(e)}
         />
       ))}
     </View>
@@ -127,6 +145,14 @@ function Calendar({ snapshot }: { snapshot: Snapshot }) {
           </>
         )}
       </ScrollView>
+
+      <AmountSheet
+        visible={sheetOpen}
+        event={sheetEvent}
+        snapshot={snapshot}
+        onClose={() => setSheetOpen(false)}
+        onDismiss={() => setSheetEvent(null)}
+      />
     </View>
   );
 }
