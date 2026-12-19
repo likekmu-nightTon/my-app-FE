@@ -12,14 +12,19 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Icon } from '@/components/icon';
+import { DatePickerSheet } from '@/components/schedule/date-picker-sheet';
 import { PrimaryButton, RadioCard, SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
+import { TODAY } from '@/data/calendar-mock';
 import {
   MOCK_SCHEDULE_FORM,
   SCHEDULE_CATEGORIES,
   type ScheduleCategory,
+  timeOf,
   type ScheduleResultParams,
 } from '@/data/schedule-mock';
+import { formatDotDate, parseDotDate } from '@/utils/date';
 import { formatNumber } from '@/utils/format';
 
 const data = MOCK_SCHEDULE_FORM;
@@ -33,6 +38,7 @@ export default function AddScheduleScreen() {
   const [category, setCategory] = useState<ScheduleCategory>(data.defaultCategory);
   /** 숫자만 담는다 (콤마·"원" 없이) */
   const [amountDigits, setAmountDigits] = useState(String(data.defaultAmount));
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
 
   const canSubmit = name.trim().length > 0 && amountDigits.length > 0;
 
@@ -59,7 +65,14 @@ export default function AddScheduleScreen() {
     setAmountDigits(digits.slice(0, 12));
   };
 
-  const params = (amount: string): ScheduleResultParams => ({ name: name.trim(), date, category, amount });
+  const selectedEvent = data.events.find((e) => e.id === selectedEventId);
+  const params = (amount: string): ScheduleResultParams => ({
+    name: name.trim(),
+    date,
+    time: selectedEvent ? timeOf(selectedEvent.when) : '',
+    category,
+    amount,
+  });
 
   // TODO: 백엔드 응답으로 A/B 분기
   const checkSpending = () => {
@@ -116,13 +129,16 @@ export default function AddScheduleScreen() {
           </Field>
 
           <Field label="날짜">
-            <TextInput
-              value={date}
-              onChangeText={setDate}
-              placeholder="2026. 12. 22 (화)"
-              placeholderTextColor={Colors.textSecondary}
-              style={styles.input}
-            />
+            <Pressable
+              onPress={() => setDatePickerOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel={date ? `날짜 ${date}, 변경` : '날짜 선택'}
+              style={({ pressed }) => [styles.input, styles.dateBox, pressed && styles.pressed]}>
+              <Text style={[styles.dateText, !date && styles.datePlaceholder]} numberOfLines={1}>
+                {date || '2026. 12. 22 (화)'}
+              </Text>
+              <Icon name={{ ios: 'calendar', android: 'calendar_today' }} size={18} color={Colors.iconMuted} />
+            </Pressable>
           </Field>
 
           <Field label="카테고리">
@@ -165,6 +181,16 @@ export default function AddScheduleScreen() {
           </Pressable>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <DatePickerSheet
+        visible={datePickerOpen}
+        value={parseDotDate(date) ?? TODAY}
+        onClose={() => setDatePickerOpen(false)}
+        onSelect={(key) => {
+          setDate(formatDotDate(key));
+          setDatePickerOpen(false);
+        }}
+      />
     </View>
   );
 }
@@ -245,6 +271,20 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     color: Colors.text,
+  },
+  dateBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  dateText: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+  datePlaceholder: {
+    color: Colors.textSecondary,
   },
   amountInput: {
     height: 56,

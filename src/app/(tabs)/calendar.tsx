@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AmountSheet } from '@/components/calendar/amount-sheet';
@@ -13,8 +14,10 @@ import { MOCK_HOME, type CategoryKey } from '@/data/mock';
 import { dateKey, parseDateKey } from '@/utils/date';
 import { won } from '@/utils/format';
 
-const categoryName = (key: CategoryKey) =>
-  MOCK_HOME.plan.categories.find((c) => c.key === key)?.shortName ?? key;
+const categoryName = (e: CalendarEvent) =>
+  e.categoryLabel ?? MOCK_HOME.plan.categories.find((c) => c.key === e.category)?.shortName ?? e.category;
+
+const DATE_PARAM = /^\d{4}-\d{2}-\d{2}$/;
 
 const today = parseDateKey(TODAY);
 
@@ -22,8 +25,32 @@ export default function CalendarScreen() {
   const insets = useSafeAreaInsets();
   const events = useCalendarEvents();
 
-  const [view, setView] = useState({ year: today.year, month: today.month });
-  const [selected, setSelected] = useState(TODAY);
+  // route param `date`(YYYY-MM-DD)로 선택 날짜·표시 월 지정. 예: 추가 일정 등록 후
+  const params = useLocalSearchParams<{ date?: string; nonce?: string }>();
+  const paramDate = params.date && DATE_PARAM.test(params.date) ? params.date : null;
+  const initial = paramDate ?? TODAY;
+  const scrollRef = useRef<ScrollViewInstance>(null);
+
+  const [view, setView] = useState(() => {
+    const d = parseDateKey(initial);
+    return { year: d.year, month: d.month };
+  });
+  const [selected, setSelected] = useState(initial);
+
+  // 이미 열려 다른 날짜를 보고 있던 경우에도 param 날짜로 맞춘다
+  const paramKey = `${params.date ?? ''}|${params.nonce ?? ''}`;
+  const [prevParamKey, setPrevParamKey] = useState(paramKey);
+  if (paramKey !== prevParamKey) {
+    setPrevParamKey(paramKey);
+    if (paramDate) {
+      const d = parseDateKey(paramDate);
+      setView({ year: d.year, month: d.month });
+      setSelected(paramDate);
+    }
+  }
+  useEffect(() => {
+    if (paramDate) scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [paramKey, paramDate]);
 
   // 시트: open과 대상 일정을 따로 둬서 닫히는 애니메이션 동안 내용이 유지되게
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -68,7 +95,7 @@ export default function CalendarScreen() {
         <EventCard
           key={e.id}
           event={e}
-          categoryName={categoryName(e.category)}
+          categoryName={categoryName(e)}
           past={past}
           onPressAmount={() => openSheet(e)}
         />
@@ -89,7 +116,7 @@ export default function CalendarScreen() {
         </View>
       </View>
 
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <MonthCalendar
           year={view.year}
           month={view.month}

@@ -59,7 +59,7 @@ export default function NewSpendingScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="새 지출" />
+      <ScreenHeader title="추가 지출" />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
           style={styles.flex}

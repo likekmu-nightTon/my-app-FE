@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,8 +23,21 @@ const dDayLabel = (daysLeft: number | null) => (daysLeft === null ? '기한 없�
 export default function GoalsScreen() {
   const insets = useSafeAreaInsets();
   const data = MOCK_GOALS;
-  const [selectedId, setSelectedId] = useState<GoalId>(data.defaultId);
+  const params = useLocalSearchParams<{ goal?: string; nonce?: string }>();
+  const paramGoal = data.chipIds.find((id) => id === params.goal);
+  const [selectedId, setSelectedId] = useState<GoalId>(paramGoal ?? data.defaultId);
   const scrollRef = useRef<ScrollViewInstance>(null);
+
+  // route param으로 목표 지정 (예: 홈의 목표 카드). 이미 열려 다른 목표를 보고 있던 경우에도 맞춘다.
+  const paramKey = `${params.goal ?? ''}|${params.nonce ?? ''}`;
+  const [prevParamKey, setPrevParamKey] = useState(paramKey);
+  if (paramKey !== prevParamKey) {
+    setPrevParamKey(paramKey);
+    if (paramGoal) setSelectedId(paramGoal);
+  }
+  useEffect(() => {
+    if (paramGoal) scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [paramKey, paramGoal]);
 
   const goal = data.goals.find((g) => g.id === selectedId)!;
   const detail = data.details[selectedId];

@@ -73,9 +73,12 @@ function CardHeader({ title, children, onPress }: { title: string; children?: Re
 }
 
 function GoalCard({ goal }: { goal: typeof MOCK_HOME.goal }) {
+  // nonce: 목표 탭이 이미 열려 다른 목표를 보고 있어도 다시 맞추도록
+  const openGoals = () =>
+    router.navigate({ pathname: '/goals', params: { goal: goal.id, nonce: String(Date.now()) } });
   return (
-    <View style={styles.card}>
-      <CardHeader title="목표">
+    <Pressable onPress={openGoals} accessibilityRole="button" accessibilityLabel="목표 보기" style={styles.card}>
+      <CardHeader title="목표" onPress={openGoals}>
         <View style={styles.badge}>
           <Text style={styles.badgeText}>절약하면 최대 {won(goal.maxSavings)}</Text>
         </View>
@@ -94,7 +97,7 @@ function GoalCard({ goal }: { goal: typeof MOCK_HOME.goal }) {
         <Text style={styles.caption}>모은 금액 {won(goal.saved)}</Text>
         <Text style={styles.caption}>목표 {won(goal.target)}</Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 

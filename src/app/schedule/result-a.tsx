@@ -1,9 +1,8 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   BottomBar,
-  goHome,
   PrimaryButton,
   ResultHero,
   SCREEN_PADDING,
@@ -13,7 +12,15 @@ import {
   StatRow,
 } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MOCK_RESULT_A, toShortDate, type ScheduleResultParams } from '@/data/schedule-mock';
+import { registerEvent } from '@/data/calendar-store';
+import {
+  MOCK_RESULT_A,
+  SCHEDULE_CATEGORY_KEY,
+  toShortDate,
+  type ScheduleCategory,
+  type ScheduleResultParams,
+} from '@/data/schedule-mock';
+import { parseDotDate } from '@/utils/date';
 import { formatNumber, won } from '@/utils/format';
 
 export default function ResultAScreen() {
@@ -23,8 +30,26 @@ export default function ResultAScreen() {
   const subtitle = [params.name, toShortDate(params.date ?? ''), params.category].filter(Boolean).join(' · ');
 
   const register = () => {
-    console.log('[schedule] register', params);
-    Alert.alert('일정을 등록했어요', undefined, [{ text: '확인', onPress: goHome }]);
+    const date = parseDotDate(params.date ?? '');
+    if (date) {
+      const label = params.category ?? '';
+      const key = SCHEDULE_CATEGORY_KEY[label as ScheduleCategory] ?? null;
+      registerEvent({
+        title: params.name ?? '',
+        date,
+        time: params.time ?? '',
+        category: key ?? 'social',
+        categoryLabel: key ? undefined : label,
+        amount: params.amount ? Number(params.amount) : null,
+      });
+    }
+    // 쌓인 추가 일정 화면(추가 일정, 결과 A)을 비우고 캘린더 탭으로.
+    // nonce: 캘린더 탭이 이미 열려 같은 날짜 param을 받았던 경우에도 다시 맞추도록
+    if (router.canDismiss()) router.dismissAll();
+    router.navigate({
+      pathname: '/calendar',
+      params: date ? { date, nonce: String(Date.now()) } : {},
+    });
   };
 
   const legend = [
