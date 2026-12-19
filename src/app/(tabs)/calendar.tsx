@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AmountSheet } from '@/components/calendar/amount-sheet';
@@ -82,9 +82,18 @@ export default function CalendarScreen() {
     setSheetOpen(true);
   };
 
+  /** 저장으로 닫힌 경우에만, 시트가 완전히 닫힌 뒤 알림 (iOS: 닫히는 중 Alert는 안 뜰 수 있음) */
+  const savedAlertPending = useRef(false);
+  const handleSheetDismiss = () => {
+    if (!savedAlertPending.current) return;
+    savedAlertPending.current = false;
+    Alert.alert('예상 지출을 저장했어요', undefined, [{ text: '확인' }], { cancelable: false });
+  };
+
   const handleSave = (amount: number, category: CategoryKey) => {
     if (!sheetEvent) return;
     saveEstimate(sheetEvent.id, amount, category);
+    savedAlertPending.current = true;
     setSheetOpen(false);
     // TODO: 초과 시 조정 방안 화면으로 이동
   };
@@ -159,6 +168,7 @@ export default function CalendarScreen() {
         events={events}
         onClose={() => setSheetOpen(false)}
         onSave={handleSave}
+        onDismiss={handleSheetDismiss}
       />
     </View>
   );

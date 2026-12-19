@@ -245,6 +245,8 @@ function RecordsSection({ records }: { records: GoalDetail['records'] }) {
 const H_PADDING = 20;
 const CARD_PADDING = 20;
 const SECTION_GAP = 16;
+/** 고정 영역(헤더 + 칩) 아래 흰 여백 */
+const FIXED_TOP_BOTTOM = 16;
 const RING_SIZE = 100;
 const RING_THICKNESS = 11;
 /** 마지막 저축 기록 줄이 하단 탭바의 + 버튼에 가리지 않도록 */
@@ -265,6 +267,8 @@ const styles = StyleSheet.create({
   // fixed top (header + chips)
   fixedTop: {
     paddingHorizontal: H_PADDING,
+    paddingBottom: FIXED_TOP_BOTTOM, // 칩 아래 흰 여백: 스크롤되는 카드가 칩에서 떨어진 곳에서 잘리게
+    alignSelf: 'stretch', // 흰 배경을 화면 좌우 끝까지
     backgroundColor: Colors.surface,
     zIndex: 1,
   },
@@ -299,7 +303,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: H_PADDING,
-    paddingTop: SECTION_GAP, // 칩과 첫 카드 사이 간격
+    paddingTop: SECTION_GAP - FIXED_TOP_BOTTOM, // 칩과 첫 카드 사이 간격 (고정 영역 여백과 합쳐 SECTION_GAP)
     paddingBottom: SCROLL_BOTTOM,
     gap: SECTION_GAP,
   },

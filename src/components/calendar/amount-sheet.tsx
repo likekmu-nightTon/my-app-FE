@@ -24,10 +24,12 @@ type Props = {
   events: CalendarEvent[];
   onClose: () => void;
   onSave: (amount: number, category: CategoryKey) => void;
+  /** 시트가 완전히 닫힌 뒤 */
+  onDismiss?: () => void;
 };
 
 /** [금액 시트] 일정의 예상 지출 입력 */
-export function AmountSheet({ visible, event, events, onClose, onSave }: Props) {
+export function AmountSheet({ visible, event, events, onClose, onSave, onDismiss }: Props) {
   const [amount, setAmount] = useState(0);
   const [category, setCategory] = useState<CategoryKey>('social');
 
@@ -64,7 +66,7 @@ export function AmountSheet({ visible, event, events, onClose, onSave }: Props) 
   };
 
   return (
-    <BottomSheet visible={visible} onClose={onClose}>
+    <BottomSheet visible={visible} onClose={onClose} onDismiss={onDismiss}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}

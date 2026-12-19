@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { BudgetSheet } from '@/components/plan/budget-sheet';
@@ -44,10 +44,27 @@ export default function PlanScreen() {
     setSheetOpen(true);
   };
 
+  // 알림이 떠 있는 동안 다시 눌러 중복 저장되지 않도록 (버튼은 확인 전까지 활성 모양 유지)
+  const saveAlertOpen = useRef(false);
   const save = () => {
-    console.log('[plan] save', JSON.stringify({ ...draft, totals }, null, 2));
-    // TODO: 백엔드 저장 및 홈 반영
-    saveDraft();
+    if (saveAlertOpen.current) return;
+    saveAlertOpen.current = true;
+    Alert.alert(
+      '계획을 저장했어요',
+      undefined,
+      [
+        {
+          text: '확인',
+          onPress: () => {
+            saveAlertOpen.current = false;
+            console.log('[plan] save', JSON.stringify({ ...draft, totals }, null, 2));
+            // TODO: 백엔드 저장 및 홈 반영
+            saveDraft();
+          },
+        },
+      ],
+      { cancelable: false },
+    );
   };
 
   return (
