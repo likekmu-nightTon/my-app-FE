@@ -133,9 +133,10 @@ function SpendingCard({ spending }: { spending: typeof MOCK_HOME.spending }) {
 function PlanCard({ plan }: { plan: typeof MOCK_HOME.plan }) {
   const rows = plan.categories.map((c) => ({ ...c, ratio: ratioOf(c.spent, c.planned) }));
 
+  const openPlan = () => router.push('/plan');
   return (
-    <View style={styles.card}>
-      <CardHeader title="이번 달 지출 계획" />
+    <Pressable onPress={openPlan} accessibilityRole="button" accessibilityLabel="지출 계획 보기" style={styles.card}>
+      <CardHeader title="이번 달 지출 계획" onPress={openPlan} />
       <Text style={[styles.caption, styles.planSubtitle]}>{plan.subtitle}</Text>
 
       {rows.map((row) => (
@@ -153,7 +154,7 @@ function PlanCard({ plan }: { plan: typeof MOCK_HOME.plan }) {
           />
         </View>
       ))}
-    </View>
+    </Pressable>
   );
 }
 
