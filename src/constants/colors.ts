@@ -11,4 +11,15 @@ export const Colors = {
   iconMuted: '#6B7684',
   divider: '#E5E8EB',
   menuIconBg: '#EAF0FF',
+  // 절약 화면
+  dark: '#1C1D21',
+  darkMuted: '#A3A8B0',
+  darkSegmentGray: '#555A63',
+  danger: '#C2410C',
+  dangerSoft: '#FFEDE2',
+  caution: '#8A5A00',
+  cautionSoft: '#FFF4D9',
+  infoSoft: '#EEF3FF',
+  lastMonthBar: '#C9CDD3',
+  border: '#D9DDE2',
 } as const;

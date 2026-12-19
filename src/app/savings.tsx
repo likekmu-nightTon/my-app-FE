@@ -1,5 +1,766 @@
-import { PlaceholderScreen } from '@/components/placeholder-screen';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, type ColorValue } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ProgressBar } from '@/components/progress-bar';
+import { Colors } from '@/constants/colors';
+import {
+  MOCK_SAVINGS,
+  type BudgetCategory,
+  type CategoryKey,
+  type MonthComparison,
+  type SavingTip,
+  type SummarySegmentTone,
+} from '@/data/mock';
+import { formatNumber, ratioOf, won } from '@/utils/format';
+
+// ---------------------------------------------------------------------------
+// constants & helpers
+// ---------------------------------------------------------------------------
+type TabKey = 'tips' | 'compare' | 'category';
+
+const TABS: { key: TabKey; label: string }[] = [
+  { key: 'tips', label: '추천 방안' },
+  { key: 'compare', label: '지난달과 비교' },
+  { key: 'category', label: '카테고리별' },
+];
+
+const SEGMENT_COLORS: Record<SummarySegmentTone, ColorValue> = {
+  white: Colors.surface,
+  blue: Colors.primary,
+  orange: Colors.warningBar,
+  gray: Colors.darkSegmentGray,
+};
+
+/** 사용률 상태 기준 */
+const DANGER_RATIO = 0.85;
+const CAUTION_RATIO = 0.8;
+
+/** 비교 막대: 최댓값의 1.15배를 100%로 */
+const COMPARE_SCALE = 1.15;
+
+type Status = 'danger' | 'caution' | 'ok';
+
+const STATUS_STYLE: Record<Status, { label: string; bg: ColorValue; fg: ColorValue; bar: ColorValue }> = {
+  danger: { label: '초과 위험', bg: Colors.dangerSoft, fg: Colors.danger, bar: Colors.warningBar },
+  caution: { label: '주의', bg: Colors.cautionSoft, fg: Colors.caution, bar: Colors.warningBar },
+  ok: { label: '여유', bg: Colors.primarySoft, fg: Colors.primary, bar: Colors.primary },
+};
+
+const statusOf = (ratio: number): Status =>
+  ratio >= DANGER_RATIO ? 'danger' : ratio >= CAUTION_RATIO ? 'caution' : 'ok';
+
+/** 하루 사용 가능액: 1,000원 이상이면 100원 단위 내림, 미만이면 원 단위 그대로 */
+const dailyAllowance = (planned: number, spent: number, days: number) => {
+  const daily = Math.max(0, planned - spent) / Math.max(1, days);
+  return daily >= 1000 ? Math.floor(daily / 100) * 100 : Math.floor(daily);
+};
+
+/** "쇼핑 · 꾸밈" → "쇼핑" */
+const firstWord = (name: string) => name.split(' · ')[0];
+
+// ---------------------------------------------------------------------------
+// screen
+// ---------------------------------------------------------------------------
 export default function SavingsScreen() {
-  return <PlaceholderScreen title="절약" />;
+  const insets = useSafeAreaInsets();
+  const data = MOCK_SAVINGS;
+  const [tab, setTab] = useState<TabKey>('tips');
+  const [applied, setApplied] = useState<Set<string>>(() => new Set());
+
+  const categoryByKey = useMemo(() => {
+    const map = {} as Record<CategoryKey, BudgetCategory>;
+    data.categories.forEach((c) => (map[c.key] = c));
+    return map;
+  }, [data.categories]);
+
+  const totalSavings = data.tips.reduce((sum, t) => sum + t.amount, 0);
+
+  const applyTip = (id: string) => setApplied((prev) => new Set(prev).add(id));
+
+  return (
+    <View style={styles.screen}>
+      {/* 고정 헤더 */}
+      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
+        <Text style={styles.headerTitle}>절약</Text>
+        <Text style={styles.headerMeta}>
+          {data.month}월 · 남은 {data.remainingDays}일
+        </Text>
+      </View>
+
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}>
+        <SummaryCard total={totalSavings} summary={data.summary} />
+
+        <SegmentTabs value={tab} onChange={setTab} />
+
+        {tab === 'tips' && (
+          <TipsTab tips={data.tips} categoryByKey={categoryByKey} applied={applied} onApply={applyTip} />
+        )}
+        {tab === 'compare' && <CompareTab rows={data.comparison} categoryByKey={categoryByKey} />}
+        {tab === 'category' && (
+          <CategoryTab
+            categories={data.categories}
+            tips={data.tips}
+            remainingDays={data.remainingDays}
+            onPressTips={() => setTab('tips')}
+          />
+        )}
+      </ScrollView>
+    </View>
+  );
 }
+
+// ---------------------------------------------------------------------------
+// summary
+// ---------------------------------------------------------------------------
+function SummaryCard({ total, summary }: { total: number; summary: typeof MOCK_SAVINGS.summary }) {
+  return (
+    <View style={styles.summaryCard}>
+      <Text style={styles.summaryLabel}>이번 달 더 아낄 수 있는 돈</Text>
+      <Text style={styles.summaryAmount}>최대 {won(total)}</Text>
+
+      <View style={styles.segmentBar}>
+        {summary.segments.map((s, i) => (
+          <View key={i} style={{ flex: s.ratio, backgroundColor: SEGMENT_COLORS[s.tone] }} />
+        ))}
+      </View>
+
+      <Text style={styles.summaryFooter}>
+        모두 실천하면 {summary.goalTitle} 예산이{' '}
+        <Text style={styles.summaryFooterStrong}>
+          {formatNumber(summary.travelBudget)} → {won(summary.travelBudget + total)}
+        </Text>
+        으로 늘어나요
+      </Text>
+    </View>
+  );
+}
+
+function SegmentTabs({ value, onChange }: { value: TabKey; onChange: (key: TabKey) => void }) {
+  return (
+    <View style={styles.tabs} accessibilityRole="tablist">
+      {TABS.map((t) => {
+        const selected = t.key === value;
+        return (
+          <Pressable
+            key={t.key}
+            style={styles.tab}
+            onPress={() => onChange(t.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}>
+            <Text style={[styles.tabLabel, selected && styles.tabLabelSelected]}>{t.label}</Text>
+            {selected && <View style={styles.tabUnderline} />}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// tab 1: 추천 방안
+// ---------------------------------------------------------------------------
+function TipsTab({
+  tips,
+  categoryByKey,
+  applied,
+  onApply,
+}: {
+  tips: SavingTip[];
+  categoryByKey: Record<CategoryKey, BudgetCategory>;
+  applied: Set<string>;
+  onApply: (id: string) => void;
+}) {
+  return (
+    <View style={styles.list}>
+      {tips.map((tip) => {
+        const isApplied = applied.has(tip.id);
+        return (
+          <View key={tip.id} style={styles.card}>
+            <View style={styles.tag}>
+              <Text style={styles.tagText}>{categoryByKey[tip.category].shortName}</Text>
+            </View>
+            <View style={styles.tipTitleRow}>
+              <Text style={styles.tipTitle}>{tip.title}</Text>
+              <Text style={styles.tipAmount}>-{formatNumber(tip.amount)}</Text>
+            </View>
+            <Text style={styles.tipDesc}>{tip.description}</Text>
+            <Pressable
+              disabled={isApplied}
+              onPress={() => onApply(tip.id)}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isApplied }}
+              style={[styles.applyButton, isApplied && styles.applyButtonDone]}>
+              <Text style={[styles.applyText, isApplied && styles.applyTextDone]}>
+                {isApplied ? '적용됨' : '계획에 적용'}
+              </Text>
+            </Pressable>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// tab 2: 지난달과 비교
+// ---------------------------------------------------------------------------
+function CompareTab({
+  rows,
+  categoryByKey,
+}: {
+  rows: MonthComparison[];
+  categoryByKey: Record<CategoryKey, BudgetCategory>;
+}) {
+  const items = rows.map((r) => ({
+    ...r,
+    name: categoryByKey[r.category].shortName,
+    diff: r.projected - r.lastMonth,
+  }));
+  const up = items.filter((i) => i.diff > 0).sort((a, b) => b.diff - a.diff);
+  const down = items.filter((i) => i.diff < 0).sort((a, b) => a.diff - b.diff);
+  const best = down[0];
+
+  const scaleMax = Math.max(...items.flatMap((i) => [i.lastMonth, i.projected]), 1) * COMPARE_SCALE;
+
+  return (
+    <View>
+      <View style={styles.compareSummaryRow}>
+        <CompareSummary label="더 쓰는 곳" count={up.length} color={Colors.danger} names={up.map((i) => firstWord(i.name))} />
+        <CompareSummary label="잘 참는 곳" count={down.length} color={Colors.primary} names={down.map((i) => firstWord(i.name))} />
+      </View>
+
+      <Text style={styles.compareCaption}>지금 속도로 월말까지 쓰면 예상되는 금액</Text>
+      <View style={styles.legend}>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: Colors.lastMonthBar }]} />
+          <Text style={styles.legendText}>지난달</Text>
+        </View>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: Colors.primary }]} />
+          <Text style={styles.legendText}>이번 달 예상</Text>
+        </View>
+      </View>
+
+      <View style={styles.list}>
+        {items.map((item) => {
+          const isUp = item.diff > 0;
+          const isDown = item.diff < 0;
+          return (
+            <View key={item.category} style={styles.card}>
+              <View style={styles.compareHead}>
+                <Text style={styles.compareName}>{item.name}</Text>
+                {isUp || isDown ? (
+                  <Text style={[styles.compareDiff, { color: isUp ? Colors.danger : Colors.primary }]}>
+                    {isUp ? '▲' : '▼'} {formatNumber(Math.abs(item.diff))}
+                  </Text>
+                ) : (
+                  <Text style={styles.compareSame}>비슷해요</Text>
+                )}
+              </View>
+              <View style={styles.compareBarRow}>
+                <View style={styles.compareBar}>
+                  <ProgressBar ratio={item.lastMonth / scaleMax} height={10} color={Colors.lastMonthBar} />
+                </View>
+                <Text style={styles.compareLast}>{formatNumber(item.lastMonth)}</Text>
+              </View>
+              <View style={styles.compareBarRow}>
+                <View style={styles.compareBar}>
+                  <ProgressBar
+                    ratio={item.projected / scaleMax}
+                    height={10}
+                    color={isUp ? Colors.warningBar : Colors.primary}
+                  />
+                </View>
+                <Text style={styles.compareProjected}>{formatNumber(item.projected)}</Text>
+              </View>
+            </View>
+          );
+        })}
+
+        {best && (
+          <View style={styles.infoCard}>
+            <Text style={styles.infoTitle}>
+              {best.name}을 {won(Math.abs(best.diff))} 덜 쓰고 있어요
+            </Text>
+            <Text style={styles.infoSub}>아낀 돈을 어떻게 할까요?</Text>
+            <View style={styles.infoButtons}>
+              <Pressable
+                style={[styles.pill, styles.pillPrimary]}
+                accessibilityRole="button"
+                onPress={() => console.log('[savings] 여행 저축에 넣기', best.category, -best.diff)}>
+                <Text style={styles.pillPrimaryText}>여행 저축에 넣기</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.pill, styles.pillSecondary]}
+                accessibilityRole="button"
+                onPress={() => console.log('[savings] 참았던 곳에 더 쓰기', best.category, -best.diff)}>
+                <Text style={styles.pillSecondaryText}>참았던 곳에 더 쓰기</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function CompareSummary({ label, count, color, names }: { label: string; count: number; color: ColorValue; names: string[] }) {
+  return (
+    <View style={styles.compareSummaryCard}>
+      <Text style={styles.compareSummaryLabel}>{label}</Text>
+      <Text style={[styles.compareSummaryCount, { color }]}>{count}개</Text>
+      <Text style={styles.compareSummaryLabel} numberOfLines={1}>
+        {names.length > 0 ? names.join(' · ') : '없어요'}
+      </Text>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// tab 3: 카테고리별
+// ---------------------------------------------------------------------------
+function CategoryTab({
+  categories,
+  tips,
+  remainingDays,
+  onPressTips,
+}: {
+  categories: BudgetCategory[];
+  tips: SavingTip[];
+  remainingDays: number;
+  onPressTips: () => void;
+}) {
+  const rows = categories
+    .map((c) => ({
+      ...c,
+      ratio: ratioOf(c.spent, c.planned),
+      daily: dailyAllowance(c.planned, c.spent, remainingDays),
+      tipCount: tips.filter((t) => t.category === c.key).length,
+    }))
+    .sort((a, b) => b.ratio - a.ratio);
+
+  return (
+    <View>
+      <Text style={styles.categoryCaption}>예산을 많이 쓴 순서예요</Text>
+      <View style={styles.list}>
+        {rows.map((row) => {
+          const s = STATUS_STYLE[statusOf(row.ratio)];
+          return (
+            <View key={row.id} style={styles.card}>
+              <View style={styles.categoryHead}>
+                <Text style={styles.categoryName}>{row.shortName}</Text>
+                <View style={[styles.statusBadge, { backgroundColor: s.bg }]}>
+                  <Text style={[styles.statusText, { color: s.fg }]}>{s.label}</Text>
+                </View>
+              </View>
+
+              <View style={styles.categoryAmountRow}>
+                <Text style={styles.categorySpent}>
+                  {formatNumber(row.spent)}
+                  <Text style={styles.categoryPlanned}> / {formatNumber(row.planned)}</Text>
+                </Text>
+                <Text style={[styles.categoryPercent, { color: s.fg }]}>{Math.round(row.ratio * 100)}%</Text>
+              </View>
+
+              <ProgressBar ratio={row.ratio} height={8} color={s.bar} />
+
+              <View style={styles.categoryFoot}>
+                <Text style={styles.categoryDaily}>하루 {won(row.daily)}까지 쓸 수 있어요</Text>
+                {row.tipCount > 0 && (
+                  <Pressable hitSlop={8} onPress={onPressTips} accessibilityRole="link">
+                    <Text style={styles.categoryLink}>절약 방안 {row.tipCount}개 ›</Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// styles (기준: iPhone 16, 393pt. 디자인 px / 2.98)
+// ---------------------------------------------------------------------------
+const H_PADDING = 20;
+const CARD_PADDING = 20;
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: Colors.surface,
+  },
+
+  // header
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: H_PADDING,
+    paddingBottom: 14,
+    backgroundColor: Colors.surface,
+  },
+  headerTitle: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: Colors.text,
+    letterSpacing: -0.5,
+  },
+  headerMeta: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+  },
+
+  // scroll
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: H_PADDING,
+    paddingTop: 4,
+    paddingBottom: 48, // 하단 탭바의 + 버튼에 가리지 않도록
+  },
+
+  // summary card
+  summaryCard: {
+    backgroundColor: Colors.dark,
+    borderRadius: 26,
+    paddingHorizontal: CARD_PADDING,
+    paddingTop: 22,
+    paddingBottom: 20,
+  },
+  summaryLabel: {
+    fontSize: 14,
+    color: Colors.darkMuted,
+  },
+  summaryAmount: {
+    marginTop: 10,
+    fontSize: 32,
+    fontWeight: '800',
+    color: Colors.surface,
+    letterSpacing: -0.5,
+  },
+  segmentBar: {
+    flexDirection: 'row',
+    height: 12,
+    borderRadius: 6,
+    overflow: 'hidden',
+    marginTop: 14,
+  },
+  summaryFooter: {
+    marginTop: 14,
+    fontSize: 14,
+    lineHeight: 20,
+    color: Colors.darkMuted,
+  },
+  summaryFooterStrong: {
+    fontWeight: '700',
+    color: Colors.surface,
+  },
+
+  // segment tabs
+  tabs: {
+    flexDirection: 'row',
+    marginTop: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.divider,
+  },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 14,
+  },
+  tabLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: Colors.iconMuted,
+  },
+  tabLabelSelected: {
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  tabUnderline: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: -1,
+    height: 3,
+    backgroundColor: Colors.text,
+  },
+
+  // shared card list
+  list: {
+    marginTop: 16,
+    gap: 12,
+  },
+  card: {
+    backgroundColor: Colors.card,
+    borderRadius: 22,
+    padding: CARD_PADDING,
+  },
+
+  // tips
+  tag: {
+    alignSelf: 'flex-start',
+    backgroundColor: Colors.divider,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  tagText: {
+    fontSize: 13,
+    color: Colors.iconMuted,
+  },
+  tipTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 12,
+  },
+  tipTitle: {
+    flexShrink: 1,
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  tipAmount: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.primary,
+  },
+  tipDesc: {
+    marginTop: 8,
+    fontSize: 14,
+    color: Colors.textSecondary,
+  },
+  applyButton: {
+    alignSelf: 'flex-end',
+    marginTop: 14,
+    minWidth: 98,
+    height: 36,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: 4,
+  },
+  applyButtonDone: {
+    backgroundColor: Colors.divider,
+    borderColor: Colors.divider,
+  },
+  applyText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+  applyTextDone: {
+    color: Colors.textSecondary,
+  },
+
+  // compare
+  compareSummaryRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 16,
+  },
+  compareSummaryCard: {
+    flex: 1,
+    backgroundColor: Colors.card,
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    gap: 4,
+  },
+  compareSummaryLabel: {
+    fontSize: 13,
+    color: Colors.textSecondary,
+  },
+  compareSummaryCount: {
+    fontSize: 26,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  compareCaption: {
+    marginTop: 20,
+    fontSize: 14,
+    color: Colors.iconMuted,
+  },
+  legend: {
+    flexDirection: 'row',
+    gap: 16,
+    marginTop: 8,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  legendText: {
+    fontSize: 13,
+    color: Colors.iconMuted,
+  },
+  compareHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  compareName: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  compareDiff: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  compareSame: {
+    fontSize: 14,
+    color: Colors.textSecondary,
+  },
+  compareBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 8,
+  },
+  compareBar: {
+    flex: 1,
+  },
+  compareLast: {
+    width: 76,
+    textAlign: 'right',
+    fontSize: 14,
+    color: Colors.textSecondary,
+  },
+  compareProjected: {
+    width: 76,
+    textAlign: 'right',
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+  infoCard: {
+    backgroundColor: Colors.infoSoft,
+    borderRadius: 22,
+    padding: CARD_PADDING,
+    marginTop: 4,
+  },
+  infoTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  infoSub: {
+    marginTop: 4,
+    fontSize: 14,
+    color: Colors.iconMuted,
+  },
+  infoButtons: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 14,
+  },
+  pill: {
+    flex: 1,
+    height: 48,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillPrimary: {
+    backgroundColor: Colors.primary,
+  },
+  pillSecondary: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  pillPrimaryText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.surface,
+  },
+  pillSecondaryText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+
+  // category
+  categoryCaption: {
+    marginTop: 16,
+    fontSize: 14,
+    color: Colors.iconMuted,
+  },
+  categoryHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  categoryName: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  statusBadge: {
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  statusText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  categoryAmountRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    marginTop: 8,
+    marginBottom: 10,
+  },
+  categorySpent: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: Colors.text,
+  },
+  categoryPlanned: {
+    fontSize: 14,
+    fontWeight: '400',
+    color: Colors.textSecondary,
+  },
+  categoryPercent: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  categoryFoot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 14,
+    gap: 8,
+  },
+  categoryDaily: {
+    flexShrink: 1,
+    fontSize: 13,
+    color: Colors.textSecondary,
+  },
+  categoryLink: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+});

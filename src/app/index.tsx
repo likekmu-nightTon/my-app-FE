@@ -5,60 +5,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '@/components/icon';
 import { ProgressBar } from '@/components/progress-bar';
 import { Colors } from '@/constants/colors';
-
-// ---------------------------------------------------------------------------
-// Mock 데이터: 나중에 API 응답으로 교체. 화면은 이 객체만 읽어서 그린다.
-// ---------------------------------------------------------------------------
-type ExpenseCategory = 'food' | 'subscription' | 'transport';
-
-const MOCK_HOME = {
-  month: 12,
-  monthlyIncome: 850000,
-  spare: 120000,
-  goal: {
-    maxSavings: 573500,
-    title: '오사카 여행',
-    daysLeft: 48,
-    saved: 390000,
-    target: 600000,
-  },
-  spending: {
-    spent: 412000,
-    planned: 730000,
-    remainingDays: 12,
-    dailyAllowance: 26500,
-    recent: [
-      { id: 'e1', name: '학식', amount: -6500, category: 'food' },
-      { id: 'e2', name: '넷플릭스', amount: -13500, category: 'subscription' },
-      { id: 'e3', name: '교통비', amount: -1550, category: 'transport' },
-    ] as { id: string; name: string; amount: number; category: ExpenseCategory }[],
-  },
-  plan: {
-    subtitle: '지난달 소비를 분석해 만든 계획이에요',
-    categories: [
-      { id: 'c1', name: '식비', spent: 182000, planned: 220000 },
-      { id: 'c2', name: '약속 · 행사', spent: 40000, planned: 120000 },
-      { id: 'c3', name: '구독 (OTT · 강의 · 툴)', spent: 35500, planned: 40000 },
-      { id: 'c4', name: '교통', spent: 48000, planned: 60000 },
-      { id: 'c5', name: '쇼핑 · 꾸밈', spent: 60000, planned: 100000 },
-      { id: 'c6', name: '취미 · 자기계발', spent: 46500, planned: 90000 },
-      { id: 'c7', name: '생필품', spent: 0, planned: 100000 },
-    ],
-  },
-};
+import { MOCK_HOME, type ExpenseCategory } from '@/data/mock';
+import { formatNumber, ratioOf, won } from '@/utils/format';
 
 /** 사용률이 이 값 이상이면 주황 바 */
 const WARNING_RATIO = 0.8;
-
-// ---------------------------------------------------------------------------
-// helpers
-// ---------------------------------------------------------------------------
-const formatNumber = (n: number) => {
-  const sign = n < 0 ? '-' : '';
-  return sign + Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-};
-const won = (n: number) => `${formatNumber(n)}원`;
-const ratioOf = (used: number, planned: number) => (planned > 0 ? used / planned : 0);
 
 const EXPENSE_ICONS: Record<ExpenseCategory, { ios: 'fork.knife' | 'play.rectangle' | 'tram.fill'; android: 'restaurant' | 'smart_display' | 'subway' }> = {
   food: { ios: 'fork.knife', android: 'restaurant' },
