@@ -7,11 +7,15 @@ import { RingChart, type RingSegment } from '@/components/goal/ring-chart';
 import { Icon } from '@/components/icon';
 import { ProgressBar } from '@/components/progress-bar';
 import { Colors } from '@/constants/colors';
-import { useGoals, type NewGoalPlan } from '@/data/goal-store';
+import { TODAY } from '@/data/calendar-mock';
+import { useGoals, type AppliedTip, type NewGoalPlan } from '@/data/goal-store';
 import { MOCK_HOME, type GoalDetail, type GoalSummary, type RichText } from '@/data/mock';
 import { parseDateKey } from '@/utils/date';
 import { formatNumber, ratioOf, won } from '@/utils/format';
-import { newGoalNumbers, shortDotDate } from '@/utils/goal';
+import { monthlyPlan, newGoalNumbers, shortDotDate } from '@/utils/goal';
+
+/** 같은 param 값으로 다시 이동해도 받는 화면이 변화를 감지하도록 매번 바뀌는 값 */
+const newNonce = () => String(Date.now());
 
 const dDayLabel = (daysLeft: number | null) => (daysLeft === null ? '기한 없음' : `D-${daysLeft}`);
 
@@ -23,11 +27,19 @@ export default function GoalsScreen() {
   const { goals, defaultId } = useGoals();
   /** 상단 칩에 나오는 목표 (비상금 제외). 새로 추가한 목표는 끝에 붙는다 */
   const chipGoals = goals.filter((g) => g.showChip);
-  const params = useLocalSearchParams<{ goal?: string; nonce?: string }>();
+  const params = useLocalSearchParams<{ goal?: string; nonce?: string; focus?: string }>();
   const paramGoal = chipGoals.find((g) => g.summary.id === params.goal)?.summary.id;
   const [selectedId, setSelectedId] = useState<string>(paramGoal ?? defaultId);
+  /** focus=plan 으로 들어온 목표: "달성 계획" 카드까지 스크롤 (절약 탭에서 방안 적용 후) */
+  const [planFocusGoal, setPlanFocusGoal] = useState<string | null>(() =>
+    params.focus === 'plan' ? (paramGoal ?? null) : null,
+  );
   const scrollRef = useRef<ScrollViewInstance>(null);
   const chipScrollRef = useRef<ScrollViewInstance>(null);
+  /** 마지막으로 그려진 "달성 계획" 카드 위치 (스크롤 안 y) */
+  const planYRef = useRef<{ goalId: string; y: number } | null>(null);
+  /** 카드 위치를 아직 모를 때: 그려지면 스크롤할 목표 id */
+  const pendingPlanRef = useRef<string | null>(null);
 
   // route param으로 목표 지정 (예: 홈의 목표 카드, 새 목표 추가 후). 이미 열려 다른 목표를 보고 있던 경우에도 맞춘다.
   const paramKey = `${params.goal ?? ''}|${params.nonce ?? ''}`;
@@ -35,16 +47,37 @@ export default function GoalsScreen() {
   if (paramKey !== prevParamKey) {
     setPrevParamKey(paramKey);
     if (paramGoal) setSelectedId(paramGoal);
+    setPlanFocusGoal(params.focus === 'plan' ? (paramGoal ?? null) : null);
   }
+
+  const scrollToPlan = (y: number) =>
+    // 카드 위가 칩에 딱 붙지 않게 카드 사이 간격만큼 여유를 둔다
+    scrollRef.current?.scrollTo({ y: Math.max(0, y - SECTION_GAP), animated: true });
 
   const lastChipId = chipGoals[chipGoals.length - 1]?.summary.id;
   const selectedIsLast = selectedId === lastChipId;
   useEffect(() => {
     if (!paramGoal) return;
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
     // 칩 줄 끝의 목표(새로 추가한 목표)가 선택되면 칩이 보이도록 끝까지 스크롤
     if (paramGoal === lastChipId) chipScrollRef.current?.scrollToEnd({ animated: false });
-  }, [paramKey, paramGoal, lastChipId]);
+    if (planFocusGoal !== paramGoal) {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+      return;
+    }
+    // 사용한 focus는 지워서, 나중에 다른 화면에서 목표만 지정해 들어와도 다시 스크롤되지 않게 한다
+    router.setParams({ focus: undefined });
+    const known = planYRef.current;
+    if (known?.goalId === paramGoal) scrollToPlan(known.y);
+    else pendingPlanRef.current = paramGoal; // 카드가 그려지면 onPlanLayout에서 스크롤
+  }, [paramKey, paramGoal, lastChipId, planFocusGoal]);
+
+  const onPlanLayout = (goalId: string, y: number) => {
+    planYRef.current = { goalId, y };
+    if (pendingPlanRef.current === goalId) {
+      pendingPlanRef.current = null;
+      scrollToPlan(y);
+    }
+  };
 
   const entry = chipGoals.find((g) => g.summary.id === selectedId) ?? chipGoals[0];
   const goal = entry.summary;
@@ -56,7 +89,11 @@ export default function GoalsScreen() {
 
   const openSavingTips = () =>
     // nonce: 같은 tab 값으로 다시 와도 절약 화면이 변화를 감지하도록
-    router.navigate({ pathname: '/savings', params: { tab: 'recommend', nonce: String(Date.now()) } });
+    // goalId: 절약 탭에서 적용한 방안을 이 목표에 저장하고 다시 돌아오도록
+    router.navigate({
+      pathname: '/savings',
+      params: { tab: 'recommend', nonce: newNonce(), goalId: goal.id },
+    });
 
   return (
     <View style={styles.screen}>
@@ -101,10 +138,18 @@ export default function GoalsScreen() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
+        {/* key: 목표를 바꾸면 새로 그려서 "달성 계획" 카드 위치(onLayout)를 다시 받는다 */}
         {entry.detail?.kind === 'preset' && (
-          <PresetGoalContent goal={goal} detail={entry.detail.data} onOpenSavingTips={openSavingTips} />
+          <PresetGoalContent
+            key={goal.id}
+            goal={goal}
+            detail={entry.detail.data}
+            appliedTips={entry.appliedTips}
+            onOpenSavingTips={openSavingTips}
+            onPlanLayout={(y) => onPlanLayout(goal.id, y)}
+          />
         )}
-        {entry.detail?.kind === 'new' && <NewGoalContent goal={goal} plan={entry.detail.plan} />}
+        {entry.detail?.kind === 'new' && <NewGoalContent key={goal.id} goal={goal} plan={entry.detail.plan} />}
       </ScrollView>
     </View>
   );
@@ -114,12 +159,21 @@ export default function GoalsScreen() {
 function PresetGoalContent({
   goal,
   detail,
+  appliedTips,
   onOpenSavingTips,
+  onPlanLayout,
 }: {
   goal: GoalSummary;
   detail: GoalDetail;
+  /** 절약 탭에서 적용한 방안. 1개 이상이면 "절약 방안을 실천하면" 대신 "달성 계획" 카드 */
+  appliedTips: AppliedTip[];
   onOpenSavingTips: () => void;
+  /** "달성 계획" 카드의 스크롤 안 y */
+  onPlanLayout: (y: number) => void;
 }) {
+  // TODO: 적용한 절약 방안을 목표 계산에 반영 (지금은 카드 교체와 "달성 계획" 표시만. 모은 금액·링·기록·"이대로 가면"은 그대로)
+  const remaining = Math.max(0, goal.target - goal.saved);
+  const { monthly } = monthlyPlan(remaining, detail.targetDate, TODAY);
   const footer =
     detail.footer === 'monthlyPlanned'
       ? `이번 달 여유 ${won(detail.monthlyPlanned)} 예정`
@@ -136,7 +190,18 @@ function PresetGoalContent({
         footer={footer}
       />
       <ProjectionCard projection={detail.projection} />
-      <SavingPlanCard plan={detail.savingPlan} onPress={onOpenSavingTips} />
+      {appliedTips.length > 0 ? (
+        <View onLayout={(e) => onPlanLayout(e.nativeEvent.layout.y)}>
+          <AchievePlanCard
+            targetDate={detail.targetDate}
+            monthly={monthly}
+            remaining={remaining}
+            items={appliedTips}
+          />
+        </View>
+      ) : (
+        <SavingPlanCard plan={detail.savingPlan} onPress={onOpenSavingTips} />
+      )}
       <RecordsSection records={detail.records} />
     </>
   );
@@ -178,7 +243,12 @@ function NewGoalContent({ goal, plan }: { goal: GoalSummary; plan: NewGoalPlan }
           { ratio: ratioOf(nums.cutIn, goal.target), color: Colors.primary },
         ]}
       />
-      <AchievePlanCard plan={plan} monthly={nums.monthly} remaining={nums.remaining} />
+      <AchievePlanCard
+        targetDate={plan.targetDate}
+        monthly={nums.monthly}
+        remaining={nums.remaining}
+        items={plan.cuts}
+      />
       <RecordsSection records={records} />
     </>
   );
@@ -245,18 +315,24 @@ function SummaryCard({
   );
 }
 
-/** 새 목표: "달성 계획" 카드 */
+/** "달성 계획" 카드: 새 목표 + 절약 방안을 적용한 기존 목표 */
 function AchievePlanCard({
-  plan,
+  targetDate,
   monthly,
   remaining,
+  items,
 }: {
-  plan: NewGoalPlan;
+  /** YYYY-MM-DD. 없으면 날짜를 정하라는 안내 */
+  targetDate: string | null;
+  /** 매달 모을 금액 (날짜가 없으면 null) */
   monthly: number | null;
+  /** 목표까지 남은 금액 */
   remaining: number;
+  /** 흰 박스 한 줄씩: 제목 + "+금액원/월" */
+  items: { id: string; title: string; amount: number }[];
 }) {
   const note: RichText =
-    plan.targetDate == null || monthly == null
+    targetDate == null || monthly == null
       ? [{ text: '목표 날짜를 정하면 매달 모을 금액을 계산해 드려요.' }]
       : remaining === 0
         ? [{ text: '이번 달에 목표 금액을 모두 채웠어요.' }]
@@ -264,12 +340,12 @@ function AchievePlanCard({
             { text: '남은 기간 동안 매달 ' },
             { text: won(monthly), tone: 'strong' },
             { text: '씩 모으면 ' },
-            { text: shortDotDate(plan.targetDate), tone: 'strong' },
+            { text: shortDotDate(targetDate), tone: 'strong' },
             { text: '까지 남은 ' },
             { text: won(remaining), tone: 'strong' },
             { text: '을 채울 수 있어요.' },
           ];
-  const showBadge = plan.targetDate != null && monthly != null && monthly > 0;
+  const showBadge = targetDate != null && monthly != null && monthly > 0;
 
   return (
     <View style={styles.grayCard}>
@@ -286,9 +362,9 @@ function AchievePlanCard({
         <Rich parts={note} strongStyle={styles.noteStrong} />
       </Text>
 
-      {plan.cuts.length > 0 && (
+      {items.length > 0 && (
         <View style={styles.cutRows}>
-          {plan.cuts.map((c) => (
+          {items.map((c) => (
             <View key={c.id} style={styles.cutRow}>
               <Icon
                 name={{ ios: 'checkmark.circle', android: 'check_circle' }}

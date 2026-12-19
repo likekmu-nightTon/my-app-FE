@@ -24,8 +24,18 @@ export type NewGoalPlan = {
   createdAt: string;
 };
 
+/** 절약 탭에서 목표에 적용한 절약 방안 */
+export type AppliedTip = {
+  id: string;
+  title: string;
+  /** 한 달에 아끼는 금액 (양수) */
+  amount: number;
+};
+
 export type GoalEntry = {
   summary: GoalSummary;
+  /** 적용한 절약 방안 (적용한 순서). 1개 이상이면 기존 목표에 "달성 계획" 카드를 보여 준다 */
+  appliedTips: AppliedTip[];
   /** 목표 탭 상단 칩에 표시 (비상금은 표시하지 않음) */
   showChip: boolean;
   /** preset: 기존 mock 화면 데이터 / new: 새로 추가한 목표 */
@@ -42,6 +52,7 @@ let state: State = {
     const preset = (MOCK_GOALS.details as Record<string, GoalDetail | undefined>)[summary.id];
     return {
       summary,
+      appliedTips: [],
       showChip: chipIds.includes(summary.id),
       detail: preset ? { kind: 'preset', data: preset } : null,
     };
@@ -92,6 +103,7 @@ export function addGoal(input: NewGoalInput): string {
       target: input.target,
       isMain: false,
     },
+    appliedTips: [],
     showChip: true,
     detail: {
       kind: 'new',
@@ -108,4 +120,30 @@ export function addGoal(input: NewGoalInput): string {
   state = { ...state, goals: [...state.goals, entry] };
   listeners.forEach((l) => l());
   return id;
+}
+
+/** 대표 목표 id (절약 탭에서 목표 지정 없이 적용할 때의 대상) */
+export function mainGoalId() {
+  return state.goals.find((g) => g.summary.isMain)?.summary.id ?? state.defaultId;
+}
+
+/** 목표가 있으면 그 id, 없으면 대표 목표 id */
+export function resolveGoalId(id: string | undefined) {
+  return id && state.goals.some((g) => g.summary.id === id) ? id : mainGoalId();
+}
+
+/**
+ * 절약 방안을 목표에 적용. 이미 적용된 방안은 건너뛴다.
+ * TODO: 적용한 절약 방안을 목표 계산에 반영 (모은 금액 · 도넛 링 · 저축 기록 · "이대로 가면" 카드)
+ */
+export function applyTips(goalId: string, tips: AppliedTip[]) {
+  state = {
+    ...state,
+    goals: state.goals.map((g) => {
+      if (g.summary.id !== goalId) return g;
+      const added = tips.filter((t) => !g.appliedTips.some((a) => a.id === t.id));
+      return added.length ? { ...g, appliedTips: [...g.appliedTips, ...added] } : g;
+    }),
+  };
+  listeners.forEach((l) => l());
 }
