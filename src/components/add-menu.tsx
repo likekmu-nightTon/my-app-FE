@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
@@ -22,20 +31,8 @@ const DIM_COLOR = 'rgba(0,0,0,0.35)';
 const MENU_GAP_ABOVE_FAB = 20;
 const ANIM_DURATION = 160;
 
-type AddMenuLayerProps = {
-  open: boolean;
-  onToggle: () => void;
-  onClose: () => void;
-  onSelect: (key: AddMenuItemKey) => void;
-};
-
-/**
- * 화면 전체 크기의 레이어. 가운데 FAB, dim, 메뉴 버튼을 모두 여기에 그린다.
- * (탭바 밖으로 튀어나온 요소도 Android에서 터치를 받을 수 있도록)
- * 탭바 영역은 dim으로 덮지 않으므로 탭바는 그대로 눌린다.
- */
-export function AddMenuLayer({ open, onToggle, onClose, onSelect }: AddMenuLayerProps) {
-  const insets = useSafeAreaInsets();
+/** open 값에 맞춰 0 ↔ 1로 fade 되는 애니메이션 값 */
+export function useAddMenuProgress(open: boolean) {
   const [progress] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
@@ -46,48 +43,98 @@ export function AddMenuLayer({ open, onToggle, onClose, onSelect }: AddMenuLayer
     }).start();
   }, [open, progress]);
 
+  return progress;
+}
+
+const hiddenA11yProps = (open: boolean) => ({
+  accessibilityElementsHidden: !open,
+  importantForAccessibility: open ? ('auto' as const) : ('no-hide-descendants' as const),
+});
+
+type PartProps = {
+  open: boolean;
+  progress: Animated.Value;
+  /** 위치 지정 (position: absolute 기준 top/bottom/left/right 등) */
+  style?: StyleProp<ViewStyle>;
+};
+
+/** 반투명 어두운 배경. 누르면 onClose */
+export function AddMenuDim({ open, progress, style, onClose }: PartProps & { onClose: () => void }) {
+  return (
+    <Animated.View
+      {...hiddenA11yProps(open)}
+      style={[styles.dim, style, { opacity: progress, pointerEvents: open ? 'auto' : 'none' }]}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="메뉴 닫기" />
+    </Animated.View>
+  );
+}
+
+/** 추가 수입 / 추가 지출 / 추가 일정 pill 3개 (세로로 쌓임) */
+export function AddMenuPills({
+  open,
+  progress,
+  style,
+  onSelect,
+}: PartProps & { onSelect: (key: AddMenuItemKey) => void }) {
+  return (
+    <Animated.View
+      {...hiddenA11yProps(open)}
+      style={[
+        styles.menu,
+        style,
+        {
+          opacity: progress,
+          pointerEvents: open ? 'auto' : 'none',
+          transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
+        },
+      ]}>
+      {MENU_ITEMS.map((item) => (
+        <Pressable
+          key={item.key}
+          accessibilityRole="button"
+          onPress={() => onSelect(item.key)}
+          style={({ pressed }) => [styles.pill, pressed && styles.pressed]}>
+          <View style={styles.pillIcon}>
+            <Icon name={item.icon} size={16} color={Colors.primary} />
+          </View>
+          <Text style={styles.pillLabel}>{item.label}</Text>
+        </Pressable>
+      ))}
+    </Animated.View>
+  );
+}
+
+type AddMenuLayerProps = {
+  open: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  onSelect: (key: AddMenuItemKey) => void;
+};
+
+/**
+ * 하단 탭바용. 화면 전체 크기의 레이어. 가운데 FAB, dim, 메뉴 버튼을 모두 여기에 그린다.
+ * (탭바 밖으로 튀어나온 요소도 Android에서 터치를 받을 수 있도록)
+ * 탭바 영역은 dim으로 덮지 않으므로 탭바는 그대로 눌린다.
+ */
+export function AddMenuLayer({ open, onToggle, onClose, onSelect }: AddMenuLayerProps) {
+  const insets = useSafeAreaInsets();
+  const progress = useAddMenuProgress(open);
+
   const tabBarTotalHeight = TAB_BAR_HEIGHT + insets.bottom;
   const fabBottom = tabBarTotalHeight + FAB_LIFT - FAB_SIZE;
-  const interactive = open ? 'auto' : 'none';
-  const hiddenA11y = {
-    accessibilityElementsHidden: !open,
-    importantForAccessibility: open ? ('auto' as const) : ('no-hide-descendants' as const),
-  };
 
   return (
     <View style={styles.layer}>
       {/* dim: 탭바 위쪽 전체 */}
-      <Animated.View
-        {...hiddenA11y}
-        style={[styles.dim, { bottom: tabBarTotalHeight, opacity: progress, pointerEvents: interactive }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="메뉴 닫기" />
-      </Animated.View>
+      <AddMenuDim open={open} progress={progress} onClose={onClose} style={{ bottom: tabBarTotalHeight }} />
 
       {/* 메뉴 버튼 */}
-      <Animated.View
-        {...hiddenA11y}
-        style={[
-          styles.menu,
-          {
-            bottom: tabBarTotalHeight + FAB_LIFT + MENU_GAP_ABOVE_FAB,
-            opacity: progress,
-            pointerEvents: interactive,
-            transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
-          },
-        ]}>
-        {MENU_ITEMS.map((item) => (
-          <Pressable
-            key={item.key}
-            accessibilityRole="button"
-            onPress={() => onSelect(item.key)}
-            style={({ pressed }) => [styles.pill, pressed && styles.pressed]}>
-            <View style={styles.pillIcon}>
-              <Icon name={item.icon} size={16} color={Colors.primary} />
-            </View>
-            <Text style={styles.pillLabel}>{item.label}</Text>
-          </Pressable>
-        ))}
-      </Animated.View>
+      <AddMenuPills
+        open={open}
+        progress={progress}
+        onSelect={onSelect}
+        style={[styles.menuCenter, { bottom: tabBarTotalHeight + FAB_LIFT + MENU_GAP_ABOVE_FAB }]}
+      />
 
       {/* 가운데 FAB (+ / X) */}
       <Pressable
@@ -121,14 +168,17 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+    bottom: 0,
     backgroundColor: DIM_COLOR,
   },
   menu: {
     position: 'absolute',
+    gap: 12,
+  },
+  menuCenter: {
     left: 0,
     right: 0,
     alignItems: 'center',
-    gap: 12,
   },
   pill: {
     width: 150,

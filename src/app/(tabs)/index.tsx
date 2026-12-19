@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -54,12 +55,17 @@ export default function HomeScreen() {
 // ---------------------------------------------------------------------------
 // cards
 // ---------------------------------------------------------------------------
-function CardHeader({ title, children }: { title: string; children?: ReactNode }) {
+function CardHeader({ title, children, onPress }: { title: string; children?: ReactNode; onPress?: () => void }) {
   return (
     <View style={styles.cardHeader}>
       <Text style={styles.cardTitle}>{title}</Text>
       {children}
-      <Pressable hitSlop={12} style={styles.chevron} accessibilityRole="button" accessibilityLabel={`${title} 더보기`}>
+      <Pressable
+        hitSlop={12}
+        style={styles.chevron}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`${title} 더보기`}>
         <Icon name={CHEVRON} size={16} color={Colors.primary} />
       </Pressable>
     </View>
@@ -93,9 +99,10 @@ function GoalCard({ goal }: { goal: typeof MOCK_HOME.goal }) {
 }
 
 function SpendingCard({ spending }: { spending: typeof MOCK_HOME.spending }) {
+  const openRecord = () => router.push('/record');
   return (
-    <View style={styles.card}>
-      <CardHeader title="현재 지출 내역" />
+    <Pressable onPress={openRecord} accessibilityRole="button" accessibilityLabel="전체 내역 보기" style={styles.card}>
+      <CardHeader title="현재 지출 내역" onPress={openRecord} />
 
       <View style={styles.spentRow}>
         <Text style={styles.spentAmount}>{won(spending.spent)}</Text>
@@ -119,7 +126,7 @@ function SpendingCard({ spending }: { spending: typeof MOCK_HOME.spending }) {
           </View>
         ))}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
