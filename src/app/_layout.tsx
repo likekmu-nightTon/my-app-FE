@@ -7,6 +7,7 @@ import { Colors } from '@/constants/colors';
  * 루트: Stack
  * - (tabs): 하단 탭바 + 가운데 + 메뉴가 있는 탭 화면들
  * - schedule/*: 탭바 없이 위에 쌓이는 추가 일정 흐름
+ * - spending/*: 탭바 없이 위에 쌓이는 추가 지출 흐름
  */
 export default function RootLayout() {
   return (
@@ -18,6 +19,10 @@ export default function RootLayout() {
         <Stack.Screen name="schedule/result-a" />
         <Stack.Screen name="schedule/result-b" />
         <Stack.Screen name="schedule/changed-plan" />
+        <Stack.Screen name="spending/index" />
+        <Stack.Screen name="spending/over-budget" />
+        <Stack.Screen name="spending/cut-plan" />
+        <Stack.Screen name="spending/confirmed" />
       </Stack>
     </>
   );

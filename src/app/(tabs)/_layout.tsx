@@ -26,6 +26,10 @@ export default function TabsLayout() {
       router.push('/schedule');
       return;
     }
+    if (key === 'expense') {
+      router.push('/spending');
+      return;
+    }
     console.log('[add-menu] selected:', key);
   };
 

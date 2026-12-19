@@ -34,11 +34,14 @@ export function RadioCard({
   selected,
   title,
   description,
+  trailing,
   onPress,
 }: {
   selected: boolean;
   title: string;
   description: string;
+  /** 오른쪽 회색 굵은 글씨 (선택) */
+  trailing?: string;
   onPress: () => void;
 }) {
   return (
@@ -54,7 +57,17 @@ export function RadioCard({
         <Text style={styles.radioTitle}>{title}</Text>
         <Text style={styles.radioDesc}>{description}</Text>
       </View>
+      {trailing ? <Text style={styles.radioTrailing}>{trailing}</Text> : null}
     </Pressable>
+  );
+}
+
+/** 둥근 사각형 체크박스 (절약 화면 추천 방안과 같은 모양). 선택: 파란 채움 + 흰 체크 */
+export function Checkbox({ checked }: { checked: boolean }) {
+  return (
+    <View style={[styles.checkbox, checked && styles.checkboxOn]}>
+      {checked && <Icon name={{ ios: 'checkmark', android: 'check' }} size={14} color={Colors.surface} />}
+    </View>
   );
 }
 
@@ -239,6 +252,25 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     color: Colors.textSecondary,
+  },
+  radioTrailing: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: Colors.iconMuted,
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
   },
 
   bar: {
