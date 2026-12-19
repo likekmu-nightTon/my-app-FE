@@ -17,6 +17,7 @@ export default function RootLayout() {
         <Stack.Screen name="schedule/index" />
         <Stack.Screen name="schedule/result-a" />
         <Stack.Screen name="schedule/result-b" />
+        <Stack.Screen name="schedule/changed-plan" />
       </Stack>
     </>
   );

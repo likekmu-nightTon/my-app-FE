@@ -1,10 +1,9 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   BottomBar,
-  goHome,
   PrimaryButton,
   RadioCard,
   ResultHero,
@@ -14,7 +13,7 @@ import {
   StatRow,
 } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MOCK_RESULT_B, toShortDate, type ScheduleResultParams } from '@/data/schedule-mock';
+import { MOCK_RESULT_B, toShortDate, type ChangedPlanParams, type ScheduleResultParams } from '@/data/schedule-mock';
 import { formatNumber, won } from '@/utils/format';
 
 export default function ResultBScreen() {
@@ -25,9 +24,14 @@ export default function ResultBScreen() {
   const [selectedId, setSelectedId] = useState(data.options[0].id);
 
   const adjust = () => {
-    const option = data.options.find((o) => o.id === selectedId);
-    console.log('[schedule] adjust plan', option, params);
-    Alert.alert('계획을 조정했어요', undefined, [{ text: '확인', onPress: goHome }]);
+    const next: ChangedPlanParams = {
+      name: params.name ?? '',
+      date: params.date ?? '',
+      category: params.category ?? '',
+      amount: params.amount ?? String(data.expectedSpend),
+      option: selectedId,
+    };
+    router.push({ pathname: '/schedule/changed-plan', params: next });
   };
 
   return (
