@@ -30,7 +30,10 @@ export default function TabsLayout() {
       router.push('/spending');
       return;
     }
-    router.push({ pathname: '/plan', params: { edit: 'income' } });
+    if (key === 'income') {
+      router.push('/income');
+      return;
+    }
   };
 
   return (

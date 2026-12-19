@@ -26,6 +26,8 @@ type Props = {
   showLegend?: boolean;
   /** 작은 크기 (날짜 선택 시트용) */
   compact?: boolean;
+  /** YYYY-MM-DD. 이 날짜 이전은 흐리게 표시하고 누를 수 없다. 이전 달 이동도 막는다 */
+  minDate?: string;
 };
 
 const CELL_HEIGHT = 54;
@@ -44,7 +46,10 @@ export function MonthCalendar({
   onNext,
   showLegend = true,
   compact = false,
+  minDate,
 }: Props) {
+  // 이번 달 1일이 minDate 이하이면 이전 달 전체가 선택 불가
+  const prevDisabled = minDate != null && dateKey(year, month, 1) <= minDate;
   const { firstWeekday, days } = monthInfo(year, month);
   const cells: (number | null)[] = [
     ...Array.from({ length: firstWeekday }, () => null),
@@ -58,9 +63,11 @@ export function MonthCalendar({
       <View style={styles.monthRow}>
         <Pressable
           onPress={onPrev}
+          disabled={prevDisabled}
           hitSlop={12}
-          style={styles.arrow}
+          style={[styles.arrow, prevDisabled && styles.arrowDisabled]}
           accessibilityRole="button"
+          accessibilityState={{ disabled: prevDisabled }}
           accessibilityLabel="이전 달">
           <Icon name={{ ios: 'chevron.left', android: 'chevron_left' }} size={18} color={Colors.text} />
         </Pressable>
@@ -91,18 +98,26 @@ export function MonthCalendar({
             if (day == null) return <View key={di} style={[styles.cell, compact && small.cell]} />;
             const key = dateKey(year, month, day);
             const isSelected = key === selected;
+            const disabled = minDate != null && key < minDate;
             const dot = dots[key];
             return (
               <Pressable
                 key={di}
                 style={[styles.cell, compact && small.cell]}
                 onPress={() => onSelect(key)}
+                disabled={disabled}
                 accessibilityRole="button"
-                accessibilityState={{ selected: isSelected }}
+                accessibilityState={{ selected: isSelected, disabled }}
                 accessibilityLabel={`${month}월 ${day}일`}>
                 <View style={[styles.circle, compact && small.circle, isSelected && styles.circleOn]}>
                   <Text
-                    style={[styles.day, compact && small.day, di === 0 && styles.sunday, isSelected && styles.dayOn]}>
+                    style={[
+                      styles.day,
+                      compact && small.day,
+                      di === 0 && styles.sunday,
+                      disabled && styles.dayDisabled,
+                      isSelected && styles.dayOn,
+                    ]}>
                     {day}
                   </Text>
                 </View>
@@ -155,6 +170,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  arrowDisabled: {
+    opacity: 0.25,
+  },
   monthTitle: {
     fontSize: 20,
     fontWeight: '800',
@@ -192,6 +210,9 @@ const styles = StyleSheet.create({
   day: {
     fontSize: 18,
     color: Colors.text,
+  },
+  dayDisabled: {
+    color: Colors.pastDot,
   },
   dayOn: {
     color: Colors.surface,

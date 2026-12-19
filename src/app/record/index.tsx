@@ -80,7 +80,7 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
     setMenuOpen(false);
     if (key === 'expense') router.push('/spending');
     else if (key === 'schedule') router.push('/schedule');
-    else router.push({ pathname: '/plan', params: { edit: 'income' } });
+    else if (key === 'income') router.push('/income');
   };
 
   const fabBottom = fabBottomOf(insets.bottom);

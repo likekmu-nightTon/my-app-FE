@@ -112,6 +112,7 @@ export function goalData(snapshot: Snapshot) {
   const { goal: card } = homeData(snapshot);
   const monthlyPlanned = goal?.monthlySaving ?? 0;
   const detail: GoalDetail = {
+    targetDate: goal?.targetDate ?? '',
     dateLabel: goal?.targetDate ?? '목표 미설정',
     monthlyPlanned,
     footer: 'monthlyPlanned',

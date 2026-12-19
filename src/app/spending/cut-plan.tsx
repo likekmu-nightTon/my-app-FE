@@ -1,10 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   BottomBar,
-  Checkbox,
+  CheckCard,
   PrimaryButton,
   SCREEN_PADDING,
   ScreenHeader,
@@ -83,7 +83,14 @@ function Choices({ snapshot }: { snapshot: Snapshot }) {
       {data.options
         .filter((o) => o.group === group)
         .map((o) => (
-          <OptionCard key={o.id} option={o} checked={selected.includes(o.id)} onPress={() => toggle(o.id)} />
+          <CheckCard
+            key={o.id}
+            checked={selected.includes(o.id)}
+            title={o.title}
+            description={o.description}
+            amountText={`-${formatNumber(o.amount)}`}
+            onPress={() => toggle(o.id)}
+          />
         ))}
     </View>
   );
@@ -147,25 +154,6 @@ function Choices({ snapshot }: { snapshot: Snapshot }) {
   );
 }
 
-function OptionCard({ option, checked, onPress }: { option: CutOption; checked: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked }}
-      style={[styles.card, checked ? styles.cardOn : styles.cardOff]}>
-      <View style={styles.checkWrap}>
-        <Checkbox checked={checked} />
-      </View>
-      <View style={styles.cardText}>
-        <Text style={styles.cardTitle}>{option.title}</Text>
-        <Text style={styles.cardDesc}>{option.description}</Text>
-      </View>
-      <Text style={styles.cardAmount}>{formatNumber(option.amount)}</Text>
-    </Pressable>
-  );
-}
-
 function LegendItem({ color, label }: { color: string; label: string }) {
   return (
     <View style={styles.legendItem}>
@@ -208,46 +196,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: Colors.textSecondary,
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    backgroundColor: Colors.surface,
-    borderRadius: 20,
-    paddingVertical: 18,
-    paddingHorizontal: 16,
-    gap: 12,
-  },
-  cardOn: {
-    borderWidth: 2,
-    borderColor: Colors.primary,
-  },
-  cardOff: {
-    borderWidth: 1,
-    borderColor: Colors.chipBorder,
-    // 테두리 두께 차이만큼 보정
-    margin: 1,
-  },
-  checkWrap: {
-    paddingTop: 2,
-  },
-  cardText: {
-    flex: 1,
-    gap: 6,
-  },
-  cardTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-  cardDesc: {
-    fontSize: 14,
-    color: Colors.textSecondary,
-  },
-  cardAmount: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: Colors.primary,
   },
   darkCard: {
     marginTop: 20,

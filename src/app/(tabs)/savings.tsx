@@ -49,6 +49,8 @@ type SavingsParams = {
   tab?: string;
   /** 같은 tab 값으로 다시 들어와도 다시 맞추도록 매번 바뀌는 값 */
   nonce?: string;
+  /** 방안을 적용할 목표 id (목표 화면의 "절약 방안 보기"). 없으면 대표 목표에 적용 */
+  goalId?: string;
 };
 
 const SEGMENT_COLORS: Record<SummarySegmentTone, ColorValue> = {

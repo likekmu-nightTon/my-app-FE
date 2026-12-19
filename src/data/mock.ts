@@ -120,12 +120,13 @@ export const MOCK_SAVINGS = {
 // ---------------------------------------------------------------------------
 // 목표 화면 전용
 // ---------------------------------------------------------------------------
-/** 상세 데이터가 있는(상단 칩에 나오는) 목표 */
+/** 상세 데이터가 있는(상단 칩에 나오는) 기본 목표. 목표 목록 상태는 goal-store.ts */
 export type GoalId = 'osaka' | 'laptop';
 
 /** 목표 목록에 쓰는 요약 정보 ("다른 목표" 카드 등) */
 export type GoalSummary = {
-  id: GoalId | 'emergency';
+  /** 기본 목표는 GoalId | 'emergency', 새로 추가한 목표는 'new-…' */
+  id: string;
   title: string;
   /** 기한이 없으면 null → "기한 없음" */
   daysLeft: number | null;
@@ -141,6 +142,8 @@ export type RichText = { text: string; tone?: 'strong' | 'blue' }[];
 export type GoalDetail = {
   /** "대표 목표 · 2027.2.5 출발" 의 뒷부분 */
   dateLabel: string;
+  /** 목표 날짜 YYYY-MM-DD ("달성 계획" 카드의 매달 모을 금액 계산용) */
+  targetDate: string;
   /** 이번 달 예정 적립액 (링 차트 파란 구간) */
   monthlyPlanned: number;
   /** 검정 카드 맨 아래 문구: 이번 달 예정 적립액 / 남은 금액 */
@@ -174,6 +177,7 @@ const GOAL_SUMMARIES: GoalSummary[] = [
 const GOAL_DETAILS: Record<GoalId, GoalDetail> = {
   osaka: {
     dateLabel: '2027.2.5 출발',
+    targetDate: '2027-02-05',
     monthlyPlanned: MOCK_HOME.spare,
     footer: 'monthlyPlanned',
     projection: {
@@ -204,6 +208,7 @@ const GOAL_DETAILS: Record<GoalId, GoalDetail> = {
   },
   laptop: {
     dateLabel: '2027.6.17 목표',
+    targetDate: '2027-06-17',
     monthlyPlanned: 156000,
     footer: 'remaining',
     projection: {
