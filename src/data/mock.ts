@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // Mock 데이터: 나중에 API 응답으로 교체. 화면은 이 객체들만 읽어서 그린다.
-// 홈 / 절약 화면이 함께 사용한다.
+// 홈 / 절약 / 목표 화면이 함께 사용한다.
 // ---------------------------------------------------------------------------
 
 export type ExpenseCategory = 'food' | 'subscription' | 'transport';
@@ -113,4 +113,128 @@ export const MOCK_SAVINGS = {
     { category: 'social', lastMonth: 140000, projected: 120000 },
     { category: 'shopping', lastMonth: 120000, projected: 95000 },
   ] as MonthComparison[],
+};
+
+// ---------------------------------------------------------------------------
+// 목표 화면 전용
+// ---------------------------------------------------------------------------
+/** 상세 데이터가 있는(상단 칩에 나오는) 목표 */
+export type GoalId = 'osaka' | 'laptop';
+
+/** 목표 목록에 쓰는 요약 정보 ("다른 목표" 카드 등) */
+export type GoalSummary = {
+  id: GoalId | 'emergency';
+  title: string;
+  /** 기한이 없으면 null → "기한 없음" */
+  daysLeft: number | null;
+  saved: number;
+  target: number;
+  /** 대표 목표 여부 (진행 막대를 파란색으로) */
+  isMain: boolean;
+};
+
+/** 일부만 굵게/파랗게 보여 주는 문장 조각 */
+export type RichText = { text: string; tone?: 'strong' | 'blue' }[];
+
+export type GoalDetail = {
+  /** "대표 목표 · 2027.2.5 출발" 의 뒷부분 */
+  dateLabel: string;
+  /** 이번 달 예정 적립액 (링 차트 파란 구간) */
+  monthlyPlanned: number;
+  /** 검정 카드 맨 아래 문구: 이번 달 예정 적립액 / 남은 금액 */
+  footer: 'monthlyPlanned' | 'remaining';
+  projection: {
+    badge: { text: string; tone: 'green' | 'blue' };
+    rows: { label: string; amount: number; ratio: number; tone: 'dark' | 'blue' }[];
+    note: RichText;
+  };
+  savingPlan: {
+    headline: RichText;
+    rows: { label: string; from: string | number; to: string | number; toBlue?: boolean }[];
+  };
+  records: { id: string; title: string; date: string; amount: number }[];
+};
+
+const GOAL_SUMMARIES: GoalSummary[] = [
+  // 오사카 여행 값은 홈 화면과 같은 값을 쓴다
+  {
+    id: 'osaka',
+    title: MOCK_HOME.goal.title,
+    daysLeft: MOCK_HOME.goal.daysLeft,
+    saved: MOCK_HOME.goal.saved,
+    target: MOCK_HOME.goal.target,
+    isMain: true,
+  },
+  { id: 'laptop', title: '노트북 교체', daysLeft: 180, saved: 264000, target: 1200000, isMain: false },
+  { id: 'emergency', title: '비상금', daysLeft: null, saved: 150000, target: 300000, isMain: false },
+];
+
+const GOAL_DETAILS: Record<GoalId, GoalDetail> = {
+  osaka: {
+    dateLabel: '2027.2.5 출발',
+    monthlyPlanned: MOCK_HOME.spare,
+    footer: 'monthlyPlanned',
+    projection: {
+      badge: { text: '출발 전 달성 가능', tone: 'green' },
+      rows: [
+        { label: '지금', amount: 390000, ratio: 0.55, tone: 'dark' },
+        { label: '12월', amount: 510000, ratio: 0.72, tone: 'blue' },
+        { label: '1월', amount: 630000, ratio: 0.88, tone: 'blue' },
+      ],
+      note: [
+        { text: '매달 여유 금액만 모아도 ' },
+        { text: '1월 말 630,000원', tone: 'strong' },
+        { text: '으로 목표를 넘겨요' },
+      ],
+    },
+    savingPlan: {
+      headline: [{ text: '목표를 ' }, { text: '19일 빨리', tone: 'blue' }, { text: ' 채울 수 있어요' }],
+      rows: [
+        { label: '달성 예상일', from: '1월 31일', to: '1월 12일' },
+        { label: '출발 때 여행 예산', from: 630000, to: 693500, toBlue: true },
+      ],
+    },
+    records: [
+      { id: 'r1', title: '11월 여유 금액 저축', date: '12월 1일', amount: 90000 },
+      { id: 'r2', title: '장학금 일부 저축', date: '11월 15일', amount: 100000 },
+      { id: 'r3', title: '10월 여유 금액 저축', date: '11월 1일', amount: 200000 },
+    ],
+  },
+  laptop: {
+    dateLabel: '2027.6.17 목표',
+    monthlyPlanned: 156000,
+    footer: 'remaining',
+    projection: {
+      badge: { text: '월 156,000원씩', tone: 'blue' },
+      rows: [
+        { label: '지금', amount: 264000, ratio: 0.22, tone: 'dark' },
+        { label: '3월', amount: 624000, ratio: 0.52, tone: 'blue' },
+        { label: '6월', amount: 1200000, ratio: 1, tone: 'blue' },
+      ],
+      note: [
+        { text: '오사카 여행 목표 달성 후 매달 여유 금액을 모으면 ' },
+        { text: '6월 중순', tone: 'strong' },
+        { text: '에 목표를 채워요' },
+      ],
+    },
+    savingPlan: {
+      headline: [{ text: '노트북을 ' }, { text: '한 달 빨리', tone: 'blue' }, { text: ' 바꿀 수 있어요' }],
+      rows: [
+        { label: '달성 예상일', from: '6월 17일', to: '5월 18일' },
+        { label: '월 추가 적립 가능액', from: 156000, to: 219500, toBlue: true },
+      ],
+    },
+    records: [
+      { id: 'r4', title: '알바 보너스 저축', date: '12월 5일', amount: 164000 },
+      { id: 'r5', title: '초기 적립금', date: '11월 10일', amount: 100000 },
+    ],
+  },
+};
+
+export const MOCK_GOALS = {
+  /** 상단 칩 순서 */
+  chipIds: ['osaka', 'laptop'] as GoalId[],
+  defaultId: 'osaka' as GoalId,
+  goals: GOAL_SUMMARIES,
+  details: GOAL_DETAILS,
 };
