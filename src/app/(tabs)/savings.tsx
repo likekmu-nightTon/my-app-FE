@@ -1,7 +1,6 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,14 +18,11 @@ import { Icon } from '@/components/icon';
 import { ProgressBar } from '@/components/progress-bar';
 import { FAB_LIFT } from '@/components/tab-bar';
 import { Colors } from '@/constants/colors';
-import {
-  MOCK_SAVINGS,
-  type BudgetCategory,
-  type CategoryKey,
-  type MonthComparison,
-  type SavingTip,
-  type SummarySegmentTone,
-} from '@/data/mock';
+import { MonthView } from '@/components/month-ui';
+import type { Snapshot } from '@/data/month-store';
+import { savingsData, type SavingTip, type MonthComparison, type BudgetCategory } from '@/data/month-views';
+import type { Category as CategoryKey } from '@/types/api';
+import type { SummarySegmentTone } from '@/data/mock';
 import { formatNumber, ratioOf, won } from '@/utils/format';
 
 // ---------------------------------------------------------------------------
@@ -87,9 +83,12 @@ const firstWord = (name: string) => name.split(' · ')[0];
 // screen
 // ---------------------------------------------------------------------------
 export default function SavingsScreen() {
+  return <MonthView tab>{(snapshot) => <Savings key={snapshot.home.version} snapshot={snapshot} />}</MonthView>;
+}
+function Savings({ snapshot }: { snapshot: Snapshot }) {
   const insets = useSafeAreaInsets();
   const { width: pageWidth } = useWindowDimensions();
-  const data = MOCK_SAVINGS;
+  const data = useMemo(() => savingsData(snapshot), [snapshot]);
 
   const params = useLocalSearchParams<SavingsParams>();
   const paramPage = params.tab && TAB_PARAM[params.tab] ? TABS.findIndex((t) => t.key === TAB_PARAM[params.tab!]) : -1;
@@ -161,10 +160,10 @@ export default function SavingsScreen() {
 
   const applySelected = () => {
     const tips = data.tips.filter((t) => selected.has(t.id));
-    console.log('[savings] 계획에 적용', tips);
-    Alert.alert(`방안 ${tips.length}개를 계획에 적용했어요`, undefined, [
-      { text: '확인', onPress: () => setSelected(new Set()) },
-    ]);
+    router.push({
+      pathname: '/plan',
+      params: { reduce: tips.map((t) => t.category).join(','), version: snapshot.home.version },
+    });
   };
 
   const showApplyButton = pageIndex === TIPS_PAGE && selected.size > 0;
@@ -226,7 +225,7 @@ export default function SavingsScreen() {
           accessibilityRole="button"
           onPress={applySelected}
           style={({ pressed }) => [styles.applyBar, pressed && styles.applyBarPressed]}>
-          <Text style={styles.applyBarText}>방안 {selected.size}개 계획에 적용하기</Text>
+          <Text style={styles.applyBarText}>방안 {selected.size}개 계획에서 확인하기</Text>
         </Pressable>
       )}
     </View>
@@ -236,7 +235,7 @@ export default function SavingsScreen() {
 // ---------------------------------------------------------------------------
 // summary
 // ---------------------------------------------------------------------------
-function SummaryCard({ total, summary }: { total: number; summary: typeof MOCK_SAVINGS.summary }) {
+function SummaryCard({ total, summary }: { total: number; summary: ReturnType<typeof savingsData>['summary'] }) {
   return (
     <View style={styles.summaryCard}>
       <Text style={styles.summaryLabel}>이번 달 더 아낄 수 있는 돈</Text>
@@ -249,11 +248,11 @@ function SummaryCard({ total, summary }: { total: number; summary: typeof MOCK_S
       </View>
 
       <Text style={styles.summaryFooter}>
-        모두 실천하면 {summary.goalTitle} 예산이{' '}
+        모두 실천하면 {summary.goalTitle}{' '}
         <Text style={styles.summaryFooterStrong}>
           {formatNumber(summary.travelBudget)} → {won(summary.travelBudget + total)}
         </Text>
-        으로 늘어나요
+        까지 가능해요
       </Text>
     </View>
   );
@@ -296,6 +295,7 @@ function TipsTab({
 }) {
   return (
     <View style={styles.list}>
+      {!tips.length && <Text style={styles.tipDesc}>지금 줄일 수 있는 예산이 없어요.</Text>}
       {tips.map((tip) => {
         const checked = selected.has(tip.id);
         return (
@@ -349,8 +349,18 @@ function CompareTab({
   return (
     <View>
       <View style={styles.compareSummaryRow}>
-        <CompareSummary label="더 쓰는 곳" count={up.length} color={Colors.danger} names={up.map((i) => firstWord(i.name))} />
-        <CompareSummary label="덜 쓰는 곳" count={down.length} color={Colors.primary} names={down.map((i) => firstWord(i.name))} />
+        <CompareSummary
+          label="더 쓰는 곳"
+          count={up.length}
+          color={Colors.danger}
+          names={up.map((i) => firstWord(i.name))}
+        />
+        <CompareSummary
+          label="덜 쓰는 곳"
+          count={down.length}
+          color={Colors.primary}
+          names={down.map((i) => firstWord(i.name))}
+        />
       </View>
 
       <View style={styles.legend}>
@@ -414,13 +424,13 @@ function CompareTab({
               <Pressable
                 style={[styles.pill, styles.pillPrimary]}
                 accessibilityRole="button"
-                onPress={() => console.log('[savings] 여행 저축에 넣기', best.category, -best.diff)}>
-                <Text style={styles.pillPrimaryText}>여행 저축에 넣기</Text>
+                onPress={() => router.push({ pathname: '/plan', params: { edit: 'goal' } })}>
+                <Text style={styles.pillPrimaryText}>저축 계획 수정</Text>
               </Pressable>
               <Pressable
                 style={[styles.pill, styles.pillSecondary]}
                 accessibilityRole="button"
-                onPress={() => console.log('[savings] 참았던 곳에 더 쓰기', best.category, -best.diff)}>
+                onPress={() => router.push('/plan')}>
                 <Text style={styles.pillSecondaryText}>참았던 곳에 더 쓰기</Text>
               </Pressable>
             </View>
@@ -431,7 +441,17 @@ function CompareTab({
   );
 }
 
-function CompareSummary({ label, count, color, names }: { label: string; count: number; color: ColorValue; names: string[] }) {
+function CompareSummary({
+  label,
+  count,
+  color,
+  names,
+}: {
+  label: string;
+  count: number;
+  color: ColorValue;
+  names: string[];
+}) {
   return (
     <View style={styles.compareSummaryCard}>
       <Text style={styles.compareSummaryLabel}>{label}</Text>
@@ -448,7 +468,7 @@ function CompareSummary({ label, count, color, names }: { label: string; count: 
 // ---------------------------------------------------------------------------
 function CategoryTab({ categories }: { categories: BudgetCategory[] }) {
   const rows = categories
-    .map((c) => ({ ...c, ratio: ratioOf(c.spent, c.planned) }))
+    .map((c) => ({ ...c, ratio: c.planned ? ratioOf(c.spent, c.planned) : c.spent ? 1 : 0 }))
     .sort((a, b) => b.ratio - a.ratio);
 
   return (
