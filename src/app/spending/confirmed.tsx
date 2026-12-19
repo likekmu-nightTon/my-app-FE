@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -12,19 +12,82 @@ import {
   SegmentBar,
 } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MOCK_CONFIRMED_PLAN, type ConfirmedParams } from '@/data/spending-mock';
+import { MonthView, Action, Page } from '@/components/month-ui';
+import type { Snapshot } from '@/data/month-store';
+import { getReceipt } from '@/data/spending-review';
+import { categories } from '@/types/api';
+import { labels } from '@/utils/category';
+import { dDay } from '@/utils/date';
 import { formatNumber, won } from '@/utils/format';
 
 export default function ConfirmedPlanScreen() {
-  const params = useLocalSearchParams<ConfirmedParams>();
-  // TODO: 백엔드 응답으로 교체 (지금은 이미지 값 그대로 mock 고정)
-  const data = MOCK_CONFIRMED_PLAN;
-  const count = Number(params.count || 0);
-  const [leftover, setLeftover] = useState(data.leftoverOptions[0].id);
-
+  return <MonthView>{(snapshot) => <Receipt snapshot={snapshot} />}</MonthView>;
+}
+function Receipt({ snapshot }: { snapshot: Snapshot }) {
+  const [receipt] = useState(getReceipt);
+  const [leftover, setLeftover] = useState('keep');
+  const { plan, summary } = snapshot.home;
+  if (
+    !receipt ||
+    receipt.base.month !== snapshot.month ||
+    receipt.version !== snapshot.home.version ||
+    !plan ||
+    !summary
+  )
+    return (
+      <Page title="확정된 계획">
+        <Action label="최신 계획 확인" onPress={goHome} />
+      </Page>
+    );
+  const { base, settlement, option } = receipt;
+  const previous = base.home.plan;
+  const changes = categories
+    .filter((k) => previous?.budget[k] !== plan.budget[k])
+    .map((k) => ({
+      label: labels[k],
+      before: won(previous?.budget[k] ?? 0),
+      after: won(plan.budget[k]),
+    }));
+  if (settlement)
+    changes.unshift({
+      label: settlement.event.title,
+      before: won(settlement.preview.expectedAmount),
+      after: won(settlement.preview.actualAmount),
+    });
+  if (option.savingDelta)
+    changes.push({
+      label: '이번 달 저축',
+      before: won(previous?.goal?.monthlySaving ?? 0),
+      after: won(plan.goal?.monthlySaving ?? 0),
+    });
+  const before = base.home.summary?.available ?? 0;
+  const data = {
+    changes,
+    notice: option.label,
+    spare: {
+      planned: before,
+      afterOver: settlement?.preview.availableBeforeAdjustment ?? before,
+      afterApply: summary.available,
+    },
+    goal: {
+      name: plan.goal?.name ?? '목표 미설정',
+      target: plan.goal?.targetAmount ?? 0,
+      saved: plan.goal?.savedAmount ?? 0,
+      budget: (plan.goal?.savedAmount ?? 0) + (plan.goal?.monthlySaving ?? 0),
+      diff: option.savingDelta,
+      message: plan.goal
+        ? '현재 ' + summary.currentRate + '% · 예상 ' + summary.projectedRate + '%'
+        : '지출 계획에서 목표를 설정하세요.',
+    },
+    leftoverOptions: [
+      { id: 'keep', label: '유지하기' },
+      { id: 'goal', label: '저축 계획 수정' },
+      { id: 'budget', label: '예산 수정' },
+    ],
+  };
   const spareBoxes = [
     { label: '계획', value: data.spare.planned, color: Colors.text, highlight: false },
-    { label: '초과 후', value: data.spare.afterOver, color: Colors.danger, highlight: false },
+    { label: '조정 전', value: data.spare.afterOver, color: Colors.danger, highlight: false },
     { label: '적용 후', value: data.spare.afterApply, color: Colors.primary, highlight: true },
   ];
 
@@ -34,11 +97,11 @@ export default function ConfirmedPlanScreen() {
       <ScrollView style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.banner}>
           <Icon name={{ ios: 'checkmark', android: 'check' }} size={18} color={Colors.primary} />
-          <Text style={styles.bannerText}>절감 방안 {count}개를 계획에 반영했어요</Text>
+          <Text style={styles.bannerText}>{settlement ? '정산을 완료했어요' : '선택한 방안을 반영했어요'}</Text>
         </View>
 
         <View style={styles.grayCard}>
-          <Text style={styles.cardTitle}>남은 {data.remainingDays}일 식비 계획</Text>
+          <Text style={styles.cardTitle}>{settlement ? '예상 지출 → 실제 지출' : '변경된 계획'}</Text>
           <View style={styles.whiteBox}>
             {data.changes.map((c) => (
               <View key={c.label} style={styles.changeRow}>
@@ -69,7 +132,7 @@ export default function ConfirmedPlanScreen() {
         <View style={styles.darkCard}>
           <View style={styles.darkHeader}>
             <Text style={styles.darkTitle}>
-              {data.goal.name}까지 D-{data.goal.dDay}
+              {data.goal.name} {plan.goal ? dDay(summary.daysLeft ?? 0) : ''}
             </Text>
             <Text style={styles.darkMuted}>목표 {won(data.goal.target)}</Text>
           </View>
@@ -78,13 +141,17 @@ export default function ConfirmedPlanScreen() {
             trackColor={Colors.segmentUsed}
             segments={[
               { value: data.goal.saved, color: Colors.surface },
-              { value: data.spare.afterApply, color: Colors.primary },
+              { value: plan.goal?.monthlySaving ?? 0, color: Colors.primary },
             ]}
           />
           <View>
             <Text style={styles.budget}>
-              여행 예산 {won(data.goal.budget)}
-              <Text style={styles.budgetDiff}> (+{formatNumber(data.goal.diff)})</Text>
+              예상 저축액 {won(data.goal.budget)}
+              <Text style={styles.budgetDiff}>
+                {' '}
+                ({data.goal.diff > 0 ? '+' : ''}
+                {formatNumber(data.goal.diff)})
+              </Text>
             </Text>
             <Text style={styles.darkMessage}>{data.goal.message}</Text>
           </View>
@@ -109,7 +176,12 @@ export default function ConfirmedPlanScreen() {
       </ScrollView>
 
       <BottomBar>
-        <PrimaryButton label="홈으로" onPress={goHome} />
+        <PrimaryButton
+          label={leftover === 'keep' ? '홈으로' : '계획 수정하기'}
+          onPress={() =>
+            leftover === 'keep' ? goHome() : router.push({ pathname: '/plan', params: { edit: leftover } })
+          }
+        />
       </BottomBar>
     </View>
   );

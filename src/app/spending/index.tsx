@@ -1,65 +1,88 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Icon } from '@/components/icon';
-import { BottomBar, PrimaryButton, SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
+import { BottomBar, PrimaryButton, SCREEN_PADDING, ScreenHeader, goHome } from '@/components/schedule/parts';
 import { EventSheet } from '@/components/spending/event-sheet';
 import { Colors } from '@/constants/colors';
-import { MOCK_HOME, type CategoryKey } from '@/data/mock';
-import { MOCK_SPENDING_FORM, type SpendingParams } from '@/data/spending-mock';
+import { MonthView, Notice, useTask, Action, Page } from '@/components/month-ui';
+import { save as persist, requestPreview, type Snapshot } from '@/data/month-store';
+import { setSettlement } from '@/data/spending-review';
+import { budgets } from '@/data/month-views';
+import { categories as categoryOrder, type Category } from '@/types/api';
+import { defaultDay, formatDotDate, parseDotDate } from '@/utils/date';
 import { formatNumber, won } from '@/utils/format';
 
-const data = MOCK_SPENDING_FORM;
-const categories = MOCK_HOME.plan.categories;
-
 export default function NewSpendingScreen() {
-  /** 숫자만 담는다 (콤마·"원" 없이) */
-  const [amountDigits, setAmountDigits] = useState(String(data.defaultAmount));
-  const [category, setCategory] = useState<CategoryKey>(data.defaultCategory);
-  const [name, setName] = useState(data.defaultName);
-  const [date, setDate] = useState(data.today);
-  const [linkedEventId, setLinkedEventId] = useState<string | null>(null);
+  return <MonthView>{(snapshot) => <Form snapshot={snapshot} />}</MonthView>;
+}
+function Form({ snapshot }: { snapshot: Snapshot }) {
+  const { id, eventId } = useLocalSearchParams<{ id?: string; eventId?: string }>();
+  const [base, setBase] = useState(snapshot);
+  const item = base.items.find((it) => it.kind === 'EXPENSE' && it.id === Number(id));
+  const categories = budgets(base);
+  const data = { today: formatDotDate(defaultDay(base.month)), categoryOrder };
+  const [linkedEventId, setLinkedEventId] = useState<string | null>(eventId ?? null);
+  const linkedEvent = base.events.find((e) => String(e.eventId) === linkedEventId);
+  const [amountDigits, setAmountDigits] = useState(String(item?.amount ?? linkedEvent?.actualAmount ?? ''));
+  const [category, setCategory] = useState<Category>(item?.category ?? 'FOOD');
+  const [name, setName] = useState(item?.memo ?? '');
+  const [date, setDate] = useState(item ? formatDotDate(item.date) : data.today);
+  const [deleting, setDeleting] = useState(false);
+  const { run, pending, error } = useTask();
+  const stale = base.home.version !== snapshot.home.version;
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const amount = Number(amountDigits || 0);
-  const canSave = amountDigits.length > 0 && name.trim().length > 0;
+  const canSave = amountDigits.length > 0 && (!!linkedEvent || amount > 0);
+  if ((id && !item) || (linkedEventId && !linkedEvent))
+    return (
+      <Page title="지출">
+        <Action label="내역이 변경됐어요 · 홈으로" onPress={goHome} />
+      </Page>
+    );
 
   const amountText = amountDigits ? won(Number(amountDigits)) : '';
   const onChangeAmount = (text: string) => {
     let digits = text.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
     // 지우기로 "원"만 지워진 경우 → 숫자 한 자리를 지운 것으로 처리
     if (text.length < amountText.length && digits === amountDigits) digits = digits.slice(0, -1);
-    setAmountDigits(digits.slice(0, 12));
+    if (digits.length <= 13) setAmountDigits(digits);
   };
 
-  const linkedEvent = data.events.find((e) => e.id === linkedEventId);
   const budget = categories.find((c) => c.key === category);
-
-  const save = () => {
-    const params: SpendingParams = {
-      amount: amountDigits,
-      name: name.trim(),
-      category,
-      date,
-      eventId: linkedEventId ?? '',
-    };
-    // TODO: 백엔드 응답에 따라 분기 (지금은 항상 예산 초과 화면)
-    router.push({ pathname: '/spending/over-budget', params });
-  };
-
+  const save = (remove = false) =>
+    void run(async () => {
+      if (stale) {
+        if (item || linkedEvent) {
+          router.back();
+          return;
+        }
+        setBase(snapshot);
+        return;
+      }
+      if (linkedEvent) {
+        const preview = await requestPreview(base, (api, v) => api.previewSettlement(v, linkedEvent.eventId, amount));
+        setSettlement({ base, event: linkedEvent, preview });
+        router.push({ pathname: '/spending/cut-plan', params: { eventId: linkedEvent.eventId } });
+        return;
+      }
+      const day = parseDotDate(date) ?? date.trim();
+      if (!remove && !day.startsWith(base.month + '-')) throw new Error('선택한 월 안의 날짜를 입력해 주세요.');
+      const result = await persist(base, (api, v) =>
+        remove && item
+          ? api.deleteExpense(v, item.id)
+          : api.saveExpense(v, { date: day, category, memo: name.trim(), amount }, item?.id)
+      );
+      const warning = result.warnings.find((w) => w.category === category) ?? result.warnings[0];
+      if (!remove && warning)
+        router.replace({ pathname: '/spending/over-budget', params: { category: warning.category } });
+      else goHome();
+    });
   return (
-    <View style={styles.screen}>
-      <ScreenHeader title="추가 지출" />
+    <View style={styles.screen} pointerEvents={pending ? 'none' : 'auto'}>
+      <ScreenHeader title={item ? '지출 수정' : linkedEvent ? '일정 정산' : '추가 지출'} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <ScrollView
           style={styles.flex}
@@ -69,6 +92,8 @@ export default function NewSpendingScreen() {
           showsVerticalScrollIndicator={false}>
           <Text style={styles.label}>금액</Text>
           <TextInput
+            accessibilityLabel="지출 금액"
+            selectTextOnFocus
             value={amountText}
             onChangeText={onChangeAmount}
             keyboardType="number-pad"
@@ -83,10 +108,11 @@ export default function NewSpendingScreen() {
               {data.categoryOrder.map((key) => {
                 const c = categories.find((x) => x.key === key);
                 if (!c) return null;
-                const on = key === category;
+                const on = !linkedEvent && key === category;
                 return (
                   <Pressable
                     key={key}
+                    disabled={!!linkedEvent}
                     onPress={() => setCategory(key)}
                     accessibilityRole="radio"
                     accessibilityState={{ checked: on }}
@@ -100,7 +126,8 @@ export default function NewSpendingScreen() {
 
           <Field label="내용">
             <TextInput
-              value={name}
+              editable={!linkedEvent}
+              value={linkedEvent?.title ?? name}
               onChangeText={setName}
               placeholder="어디에 썼나요?"
               placeholderTextColor={Colors.textSecondary}
@@ -111,7 +138,8 @@ export default function NewSpendingScreen() {
 
           <Field label="날짜">
             <TextInput
-              value={date}
+              editable={!linkedEvent}
+              value={linkedEvent ? formatDotDate(linkedEvent.date) : date}
               onChangeText={setDate}
               placeholder={data.today}
               placeholderTextColor={Colors.textSecondary}
@@ -119,24 +147,45 @@ export default function NewSpendingScreen() {
             />
           </Field>
 
-          <Field label="연결할 일정 (선택)">
-            <Pressable
-              onPress={() => setSheetOpen(true)}
-              accessibilityRole="button"
-              style={({ pressed }) => [styles.input, styles.select, pressed && styles.pressed]}>
-              <Text style={styles.selectText} numberOfLines={1}>
-                {linkedEvent ? `${linkedEvent.title} · ${linkedEvent.shortDate}` : '일정 선택 안 함'}
+          {!item && (
+            <Field label="연결할 일정 (선택)">
+              <Pressable
+                onPress={() => setSheetOpen(true)}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.input, styles.select, pressed && styles.pressed]}>
+                <Text style={styles.selectText} numberOfLines={1}>
+                  {linkedEvent ? `${linkedEvent.title} · ${linkedEvent.date}` : '일정 선택 안 함'}
+                </Text>
+                <Icon name={{ ios: 'chevron.down', android: 'keyboard_arrow_down' }} size={18} color={Colors.text} />
+              </Pressable>
+              <Text style={styles.helper}>
+                {linkedEvent
+                  ? '일정 정산은 일반 지출 카테고리에 포함되지 않아요.'
+                  : '일정에 연결하면 예상 지출과 실제 지출을 비교해 드려요'}
               </Text>
-              <Icon name={{ ios: 'chevron.down', android: 'keyboard_arrow_down' }} size={18} color={Colors.text} />
-            </Pressable>
-            <Text style={styles.helper}>일정에 연결하면 예상 지출과 실제 지출을 비교해 드려요</Text>
-          </Field>
-
-          {budget && (
+            </Field>
+          )}
+          {item && !stale && (
+            <Text
+              style={styles.helper}
+              accessibilityRole="button"
+              onPress={() => (deleting ? save(true) : setDeleting(true))}>
+              {deleting ? '이 내역 삭제 확정' : '지출 삭제'}
+            </Text>
+          )}
+          {linkedEvent && (
             <View style={styles.budgetBox}>
               <Text style={styles.budgetText}>
-                {budget.shortName} 남은 예산{' '}
-                <Text style={styles.bold}>{won(budget.planned - budget.spent)}</Text>
+                예상 지출 {won(linkedEvent.expectedAmount)}
+                {linkedEvent.actualAmount !== null ? ' · 기존 정산 ' + won(linkedEvent.actualAmount) : ''}
+              </Text>
+            </View>
+          )}
+
+          {budget && !linkedEvent && (
+            <View style={styles.budgetBox}>
+              <Text style={styles.budgetText}>
+                {budget.shortName} 남은 예산 <Text style={styles.bold}>{won(budget.planned - budget.spent)}</Text>
                 <Text style={styles.muted}>
                   {' '}
                   (계획 {formatNumber(budget.planned)} 중 {formatNumber(budget.spent)} 사용)
@@ -147,11 +196,17 @@ export default function NewSpendingScreen() {
         </ScrollView>
 
         <BottomBar>
-          <PrimaryButton label="저장" onPress={save} disabled={!canSave} />
+          <Notice text={error} />
+          <PrimaryButton
+            label={stale ? '최신 내역 확인' : linkedEvent ? '정산 미리보기' : item ? '수정하기' : '저장'}
+            onPress={() => save()}
+            disabled={pending || (!canSave && !stale)}
+          />
         </BottomBar>
       </KeyboardAvoidingView>
 
       <EventSheet
+        events={base.events}
         visible={sheetOpen}
         linkedEventId={linkedEventId}
         amount={amount}

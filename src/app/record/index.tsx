@@ -8,9 +8,12 @@ import { Icon } from '@/components/icon';
 import { SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
 import { FAB_SIZE } from '@/components/tab-bar';
 import { Colors } from '@/constants/colors';
-import { MOCK_RECORDS, type RecordCategory, type RecordItem } from '@/data/mock';
-import { dateKey, parseDateKey, WEEKDAYS } from '@/utils/date';
-import { formatNumber } from '@/utils/format';
+import { MonthView } from '@/components/month-ui';
+import { loadMonth, type Snapshot } from '@/data/month-store';
+import { type Category, type HistoryItem } from '@/types/api';
+import { incomeNames, labels } from '@/utils/category';
+import { shifted, parseDateKey, WEEKDAYS } from '@/utils/date';
+import { formatNumber, won } from '@/utils/format';
 
 type Filter = 'all' | 'income' | 'expense';
 
@@ -20,15 +23,15 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'expense', label: '지출' },
 ];
 
-const CATEGORY_ICONS: Record<RecordCategory, ComponentProps<typeof Icon>['name']> = {
-  social: { ios: 'person.2', android: 'group' },
-  food: { ios: 'fork.knife', android: 'restaurant' },
-  subscription: { ios: 'play.rectangle', android: 'smart_display' },
-  shopping: { ios: 'bag', android: 'shopping_bag' },
-  transport: { ios: 'tram.fill', android: 'subway' },
-  hobby: { ios: 'dumbbell', android: 'fitness_center' },
-  essentials: { ios: 'cart', android: 'shopping_cart' },
-  income: { ios: 'arrow.up', android: 'arrow_upward' },
+const CATEGORY_ICONS: Record<Category | 'EVENT', ComponentProps<typeof Icon>['name']> = {
+  FOOD: { ios: 'fork.knife', android: 'restaurant' },
+  TRANSIT: { ios: 'tram.fill', android: 'tram' },
+  SUBSCRIPTION: { ios: 'play.rectangle', android: 'subscriptions' },
+  CAFE: { ios: 'cup.and.saucer', android: 'local_cafe' },
+  SHOPPING: { ios: 'bag', android: 'shopping_bag' },
+  DAILY: { ios: 'cart', android: 'shopping_cart' },
+  HOBBY: { ios: 'figure.run', android: 'fitness_center' },
+  EVENT: { ios: 'calendar', android: 'calendar_month' },
 };
 
 /** 850000 → '+850,000', -412000 → '-412,000', 0 → '0' */
@@ -48,8 +51,10 @@ const MENU_GAP_ABOVE_FAB = 14;
 // screen
 // ---------------------------------------------------------------------------
 export default function RecordScreen() {
+  return <MonthView allowEmpty>{(data) => <Records snapshot={data} />}</MonthView>;
+}
+function Records({ snapshot }: { snapshot: Snapshot }) {
   const insets = useSafeAreaInsets();
-  const [ym, setYm] = useState({ year: MOCK_RECORDS.defaultYear, month: MOCK_RECORDS.defaultMonth });
   const [filter, setFilter] = useState<Filter>('all');
   const [menuOpen, setMenuOpen] = useState(false);
   const progress = useAddMenuProgress(menuOpen);
@@ -57,34 +62,25 @@ export default function RecordScreen() {
   // 다른 화면으로 이동(blur)하면 메뉴를 닫는다 → 돌아왔을 때 닫힌 상태
   useFocusEffect(useCallback(() => () => setMenuOpen(false), []));
 
-  const monthData = MOCK_RECORDS.months[dateKey(ym.year, ym.month, 1).slice(0, 7)];
-  const income = monthData?.income ?? 0;
-  const expense = monthData?.expense ?? 0;
-
+  const { month, home, items } = snapshot;
+  const income = home.summary?.incomeTotal ?? 0;
+  const expense = home.summary?.actualSpent ?? 0;
   const groups = useMemo(() => {
-    const items = (monthData?.items ?? []).filter((it) =>
-      filter === 'all' ? true : filter === 'income' ? it.amount > 0 : it.amount < 0,
-    );
-    const byDate = new Map<string, RecordItem[]>();
-    for (const it of items) byDate.set(it.date, [...(byDate.get(it.date) ?? []), it]);
-    return [...byDate.entries()]
-      .sort(([a], [b]) => (a < b ? 1 : -1))
-      .map(([date, list]) => ({ date, list, total: list.reduce((s, it) => s + it.amount, 0) }));
-  }, [monthData, filter]);
-
-  const moveMonth = (delta: number) =>
-    setYm(({ year, month }) => {
-      const m = month + delta;
-      if (m < 1) return { year: year - 1, month: 12 };
-      if (m > 12) return { year: year + 1, month: 1 };
-      return { year, month: m };
-    });
+    const byDate = new Map<string, HistoryItem[]>();
+    for (const it of items) {
+      const existing = byDate.get(it.date) ?? [];
+      existing.push(it);
+      byDate.set(it.date, existing);
+    }
+    return Array.from(byDate, ([date, list]) => ({ date, list, total: -list.reduce((s, i) => s + i.amount, 0) }));
+  }, [items]);
+  const moveMonth = (delta: number) => void loadMonth(shifted(month, delta));
 
   const handleSelect = (key: AddMenuItemKey) => {
     setMenuOpen(false);
     if (key === 'expense') router.push('/spending');
     else if (key === 'schedule') router.push('/schedule');
-    else console.log('[record] add menu selected:', key);
+    else router.push({ pathname: '/plan', params: { edit: 'income' } });
   };
 
   const fabBottom = fabBottomOf(insets.bottom);
@@ -102,7 +98,7 @@ export default function RecordScreen() {
           <Pressable onPress={() => moveMonth(-1)} hitSlop={8} accessibilityLabel="이전 달" style={styles.monthArrow}>
             <Icon name={{ ios: 'chevron.left', android: 'chevron_left' }} size={15} color={Colors.textSecondary} />
           </Pressable>
-          <Text style={styles.monthText}>{ym.month}월</Text>
+          <Text style={styles.monthText}>{Number(month.slice(-2))}월</Text>
           <Pressable onPress={() => moveMonth(1)} hitSlop={8} accessibilityLabel="다음 달" style={styles.monthArrow}>
             <Icon name={{ ios: 'chevron.right', android: 'chevron_right' }} size={15} color={Colors.textSecondary} />
           </Pressable>
@@ -135,7 +131,45 @@ export default function RecordScreen() {
         </View>
 
         {/* 날짜별 목록 */}
-        {groups.length === 0 ? (
+        {filter !== 'income' &&
+          home.warnings.map((w) => (
+            <Pressable
+              key={w.category}
+              style={styles.row}
+              onPress={() => router.push({ pathname: '/spending/over-budget', params: { category: w.category } })}>
+              <Text style={styles.rowTitle}>
+                {labels[w.category]} 예산 초과 · {won(w.excess)} ›
+              </Text>
+            </Pressable>
+          ))}
+        {filter !== 'expense' && home.plan && (
+          <View style={styles.group}>
+            <View style={styles.dateRow}>
+              <Text style={styles.dateText}>월 수입</Text>
+              <Text style={styles.dateTotal}>{signed(income)}원</Text>
+            </View>
+            <View style={styles.dateDivider} />
+            {Object.entries(incomeNames).map(([key, name]) => {
+              const value = home.plan!.income[key as keyof typeof incomeNames];
+              return value > 0 ? (
+                <Pressable
+                  style={styles.row}
+                  key={key}
+                  onPress={() => router.push({ pathname: '/plan', params: { edit: 'income' } })}>
+                  <View style={styles.rowIcon}>
+                    <Icon name={{ ios: 'arrow.up', android: 'arrow_upward' }} size={18} color={Colors.primary} />
+                  </View>
+                  <View style={styles.rowText}>
+                    <Text style={styles.rowTitle}>{name}</Text>
+                    <Text style={styles.rowCategory}>수입</Text>
+                  </View>
+                  <Text style={[styles.rowAmount, styles.blue]}>{signed(value)}</Text>
+                </Pressable>
+              ) : null;
+            })}
+          </View>
+        )}
+        {filter === 'income' && home.plan ? null : groups.length === 0 ? (
           <Text style={styles.empty}>내역이 없어요</Text>
         ) : (
           groups.map((g) => (
@@ -146,7 +180,7 @@ export default function RecordScreen() {
               </View>
               <View style={styles.dateDivider} />
               {g.list.map((it) => (
-                <RecordRow key={it.id} item={it} />
+                <RecordRow key={it.kind + it.id} item={it} />
               ))}
             </View>
           ))
@@ -187,34 +221,30 @@ function SummaryCell({ label, value, blue }: { label: string; value: string; blu
   );
 }
 
-function RecordRow({ item }: { item: RecordItem }) {
-  const isIncome = item.amount > 0;
+function RecordRow({ item }: { item: HistoryItem }) {
+  const event = item.kind === 'EVENT';
+  const name = item.category ? labels[item.category] : '일정 정산';
   return (
     <Pressable
-      onPress={() => console.log('[record] item pressed:', item.id, item.title)}
       accessibilityRole="button"
+      onPress={() => router.push({ pathname: '/spending', params: event ? { eventId: item.id } : { id: item.id } })}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
-      <View style={[styles.rowIcon, isIncome && styles.rowIconIncome]}>
-        <Icon
-          name={CATEGORY_ICONS[item.category]}
-          size={18}
-          color={isIncome ? Colors.primary : Colors.iconMuted}
-        />
+      <View style={styles.rowIcon}>
+        <Icon name={CATEGORY_ICONS[item.category ?? 'EVENT']} size={18} color={Colors.iconMuted} />
       </View>
       <View style={styles.rowText}>
         <Text style={styles.rowTitle} numberOfLines={1}>
-          {item.title}
+          {item.memo || name}
         </Text>
-        <Text style={styles.rowCategory}>{MOCK_RECORDS.categoryLabels[item.category]}</Text>
+        <Text style={styles.rowCategory}>
+          {name} · {event ? '재정산' : '수정'}
+        </Text>
       </View>
-      <Text style={[styles.rowAmount, isIncome && styles.blue]}>{signed(item.amount)}</Text>
+      <Text style={styles.rowAmount}>{signed(-item.amount)}</Text>
     </Pressable>
   );
 }
 
-// ---------------------------------------------------------------------------
-// styles (기준: iPhone 16, 393pt. 디자인 px / 2.977)
-// ---------------------------------------------------------------------------
 const styles = StyleSheet.create({
   screen: {
     flex: 1,

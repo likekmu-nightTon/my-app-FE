@@ -13,30 +13,32 @@ import {
   StatRow,
 } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MOCK_HOME, MOCK_SAVINGS } from '@/data/mock';
-import { MOCK_OVER_BUDGET, type CutPlanParams, type SpendingParams } from '@/data/spending-mock';
+import { MonthView, Page, Action } from '@/components/month-ui';
+import type { Snapshot } from '@/data/month-store';
+import { remainingDays } from '@/data/month-views';
+import { labels } from '@/utils/category';
 import { formatNumber, won } from '@/utils/format';
 
-const data = MOCK_OVER_BUDGET;
-
 export default function OverBudgetScreen() {
+  return <MonthView>{(snapshot) => <Warning snapshot={snapshot} />}</MonthView>;
+}
+function Warning({ snapshot }: { snapshot: Snapshot }) {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<SpendingParams>();
-  const amount = Number(params.amount || 0);
-
-  const category = MOCK_HOME.plan.categories.find((c) => c.key === params.category) ?? MOCK_HOME.plan.categories[0];
-  const planned = category.planned;
-  const actual = category.spent + amount;
-  const over = Math.max(0, actual - planned);
-
-  const spare = MOCK_HOME.spare;
-  const travelBudget = MOCK_SAVINGS.summary.travelBudget;
-
-  const showCutPlan = () => {
-    const next: CutPlanParams = { ...params, over: String(over) };
-    router.push({ pathname: '/spending/cut-plan', params: next });
-  };
-
+  const params = useLocalSearchParams<{ category: string }>();
+  const w = snapshot.home.warnings.find((x) => x.category === params.category);
+  if (!w)
+    return (
+      <Page title="지출">
+        <Action label="현재 예산 확인하기" onPress={goHome} />
+      </Page>
+    );
+  const { budget: planned, spent: actual, excess: over, available: spare } = w;
+  const data = { remainingDays: remainingDays(snapshot.month) };
+  const category = { shortName: labels[w.category] };
+  const showCutPlan = () =>
+    w.options.length
+      ? router.push({ pathname: '/spending/cut-plan', params: { category: w.category } })
+      : router.push('/plan');
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
@@ -48,19 +50,13 @@ export default function OverBudgetScreen() {
       <ScrollView style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
           <View style={styles.heroCircle}>
-            <Icon
-              name={{ ios: 'exclamationmark.triangle.fill', android: 'warning' }}
-              size={28}
-              color={Colors.danger}
-            />
+            <Icon name={{ ios: 'exclamationmark.triangle.fill', android: 'warning' }} size={28} color={Colors.danger} />
           </View>
           <Text style={styles.heroTitle}>
             {category.shortName} 예산을{'\n'}
             <Text style={styles.danger}>{won(over)}</Text> 넘었어요
           </Text>
-          <Text style={styles.heroSubtitle}>
-            방금 입력: {params.name} {won(amount)}
-          </Text>
+          <Text style={styles.heroSubtitle}>지출을 저장했어요</Text>
         </View>
 
         <View style={styles.grayCard}>
@@ -88,22 +84,20 @@ export default function OverBudgetScreen() {
           <Text style={styles.cardTitle}>이대로라면</Text>
           <StatRow label="이번 달 여유 금액">
             <Text style={styles.changeText}>
-              {formatNumber(spare)} → <Text style={styles.bold}>{won(spare - over)}</Text>
+              <Text style={styles.bold}>{won(spare)}</Text>
             </Text>
           </StatRow>
-          <StatRow label={`${MOCK_HOME.goal.title} 예산`}>
-            <Text style={styles.changeText}>
-              {formatNumber(travelBudget)} → <Text style={styles.bold}>{won(travelBudget - over)}</Text>
+          <StatRow label="예상 저축 달성률">
+            <Text style={styles.bold}>
+              {snapshot.home.summary?.projectedRate == null ? '목표 미설정' : snapshot.home.summary.projectedRate + '%'}
             </Text>
           </StatRow>
-          <Text style={styles.tip}>
-            지금 패턴이면 월말 {category.shortName}가 약 {won(data.projectedMonthEnd)}까지 늘어날 수 있어요
-          </Text>
+          <Text style={styles.tip}>예산을 조정하지 않아도 지출 내역은 유지돼요.</Text>
         </View>
       </ScrollView>
 
       <BottomBar>
-        <PrimaryButton label="절감 방안 보기" onPress={showCutPlan} />
+        <PrimaryButton label={w.options.length ? '절감 방안 보기' : '계획 직접 수정'} onPress={showCutPlan} />
         <SecondaryButton label="나중에 할게요" onPress={goHome} />
       </BottomBar>
     </View>
