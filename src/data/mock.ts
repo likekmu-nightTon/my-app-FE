@@ -238,3 +238,55 @@ export const MOCK_GOALS = {
   goals: GOAL_SUMMARIES,
   details: GOAL_DETAILS,
 };
+
+// ---------------------------------------------------------------------------
+// 내역 화면 전용
+// ---------------------------------------------------------------------------
+/** 내역 항목 종류: 지출 카테고리 또는 수입 */
+export type RecordCategory = CategoryKey | 'income';
+
+export type RecordItem = {
+  id: string;
+  /** 'YYYY-MM-DD' */
+  date: string;
+  title: string;
+  category: RecordCategory;
+  /** 수입은 +, 지출은 - */
+  amount: number;
+};
+
+export type RecordMonth = {
+  /** 월 합계 (목록은 일부만 보여 주므로 목록 합계와 다를 수 있다) */
+  income: number;
+  expense: number;
+  items: RecordItem[];
+};
+
+export const MOCK_RECORDS = {
+  defaultYear: 2026,
+  defaultMonth: MOCK_HOME.month,
+  /** key: 'YYYY-MM'. 없는 달은 빈 달로 보여 준다. */
+  months: {
+    '2026-12': {
+      // 홈 화면과 같은 월 합계
+      income: MOCK_HOME.monthlyIncome,
+      expense: MOCK_HOME.spending.spent,
+      items: [
+        { id: 'h1', date: '2026-12-19', title: '친구 생일 저녁', category: 'social', amount: -56000 },
+        { id: 'h2', date: '2026-12-19', title: '편의점', category: 'food', amount: -4200 },
+        { id: 'h3', date: '2026-12-18', title: '학식', category: 'food', amount: -6500 },
+        { id: 'h4', date: '2026-12-18', title: '12월 알바비', category: 'income', amount: 450000 },
+        { id: 'h5', date: '2026-12-17', title: '넷플릭스', category: 'subscription', amount: -13500 },
+        { id: 'h6', date: '2026-12-17', title: '올리브영', category: 'shopping', amount: -23000 },
+        { id: 'h7', date: '2026-12-16', title: '지하철', category: 'transport', amount: -1550 },
+        { id: 'h8', date: '2026-12-16', title: '헬스장 PT', category: 'hobby', amount: -46500 },
+        { id: 'h9', date: '2026-12-15', title: '장학금', category: 'income', amount: 100000 },
+      ],
+    },
+  } as Record<string, RecordMonth>,
+  /** 카테고리 표시 이름 */
+  categoryLabels: {
+    ...(Object.fromEntries(CATEGORIES.map((c) => [c.key, c.shortName])) as Record<CategoryKey, string>),
+    income: '수입',
+  } as Record<RecordCategory, string>,
+};
