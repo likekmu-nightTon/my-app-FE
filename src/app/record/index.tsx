@@ -68,6 +68,7 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
 
   const { month, home, ledger } = snapshot;
   const { incomeTotal: income, expenseTotal: expense, items } = ledger;
+  const showBaseIncome = filter !== 'expense' && !!home.plan && ledger.baseIncome > 0;
   const groups = useMemo(() => {
     const byDate = new Map<string, RecordEntry[]>();
     for (const it of items) {
@@ -146,7 +147,7 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
               </Text>
             </Pressable>
           ))}
-        {filter !== 'expense' && home.plan && (
+        {showBaseIncome && (
           <View style={styles.group}>
             <View style={styles.dateRow}>
               <Text style={styles.dateText}>월 수입</Text>
@@ -173,7 +174,7 @@ function Records({ snapshot }: { snapshot: Snapshot }) {
             })}
           </View>
         )}
-        {groups.length === 0 && filter === 'income' && ledger.baseIncome ? null : groups.length === 0 ? (
+        {groups.length === 0 && !showBaseIncome ? (
           <Text style={styles.empty}>내역이 없어요</Text>
         ) : (
           groups.map((g) => (

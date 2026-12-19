@@ -24,7 +24,7 @@ import { requestPreview, save, type Snapshot } from '@/data/month-store';
 import { savingsData, type SavingTip, type MonthComparison, type BudgetCategory } from '@/data/month-views';
 import type { Category as CategoryKey } from '@/types/api';
 import type { SummarySegmentTone } from '@/data/mock';
-import { formatNumber, ratioOf, won } from '@/utils/format';
+import { formatNumber, won } from '@/utils/format';
 
 // ---------------------------------------------------------------------------
 // constants & helpers
@@ -484,28 +484,28 @@ function CompareSummary({
 // tab 3: 카테고리별
 // ---------------------------------------------------------------------------
 function CategoryTab({ categories }: { categories: BudgetCategory[] }) {
-  const rows = categories
-    .map((c) => ({ ...c, ratio: c.planned ? ratioOf(c.spent, c.planned) : c.spent ? 1 : 0 }))
-    .sort((a, b) => b.ratio - a.ratio);
+  const rows = [...categories].sort((a, b) => b.ratio - a.ratio);
 
   return (
     <View>
       <Text style={styles.categoryCaption}>예산을 많이 쓴 순서예요</Text>
       <View style={styles.list}>
         {rows.map((row) => {
-          const s = STATUS_STYLE[statusOf(row.ratio)];
+          const s = STATUS_STYLE[row.remaining <= 0 ? 'danger' : statusOf(row.ratio)];
           return (
             <View key={row.id} style={styles.card}>
               <View style={styles.categoryHead}>
-                <Text style={styles.categoryName}>{row.shortName}</Text>
+                <Text style={styles.categoryName}>{row.shortName}{row.reserved ? ' · 예약 ' + won(row.reserved) : ''}</Text>
                 <View style={[styles.statusBadge, { backgroundColor: s.bg }]}>
-                  <Text style={[styles.statusText, { color: s.fg }]}>{s.label}</Text>
+                  <Text style={[styles.statusText, { color: s.fg }]}>
+                    {row.remaining < 0 ? '초과' : row.remaining === 0 ? '잔액 없음' : s.label}
+                  </Text>
                 </View>
               </View>
 
               <View style={styles.categoryAmountRow}>
                 <Text style={styles.categorySpent}>
-                  {formatNumber(row.spent)}
+                  {formatNumber(row.used)}
                   <Text style={styles.categoryPlanned}> / {formatNumber(row.planned)}</Text>
                 </Text>
                 <Text style={[styles.categoryPercent, { color: s.fg }]}>{Math.round(row.ratio * 100)}%</Text>

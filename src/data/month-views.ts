@@ -1,5 +1,5 @@
 import type { Snapshot } from './month-store';
-import type { Category, Option } from '../types/api';
+import type { Category, EventPreview, Option } from '../types/api';
 import { labels } from '../utils/category';
 import { todayKey, monthInfo } from '../utils/date';
 import { won } from '../utils/format';
@@ -14,15 +14,25 @@ export function remainingDays(month: string) {
 }
 
 export function budgets({ home }: Snapshot) {
-  return home.categories.map(({ category: key, spent, remaining, reserved = 0 }) => ({
-    key,
-    id: key,
-    spent,
-    remaining, reserved,
-    planned: spent + remaining + reserved,
-    shortName: labels[key],
-    name: labels[key],
-  }));
+  return home.categories.map(({ category: key, spent, remaining, reserved = 0 }) => {
+    // 서버의 remaining에는 미정산 예약액이 이미 차감되어 있다.
+    const used = spent + reserved;
+    const planned = used + remaining;
+    return {
+      key, id: key, spent, remaining, reserved, used, planned,
+      ratio: planned > 0 ? used / planned : used > 0 ? 1 : 0,
+      shortName: labels[key],
+      name: labels[key],
+    };
+  });
+}
+
+export function eventShortfalls(preview: EventPreview) {
+  const impact = preview.categoryImpact;
+  return {
+    monthly: impact?.monthlyShortfall ?? preview.shortfall,
+    category: impact?.categoryShortfall ?? 0,
+  };
 }
 export type BudgetCategory = ReturnType<typeof budgets>[number];
 export type SavingTip = { id: string; category: Category; title: string; amount: number; description: string };
@@ -69,7 +79,8 @@ export function homeData(snapshot: Snapshot) {
         })),
     },
     plan: {
-      subtitle: plan ? '항목별 사용 금액 / 계획 금액' : '눌러서 예시 계획을 불러오거나 직접 입력하세요.',
+      subtitle: !plan ? '눌러서 예시 계획을 불러오거나 직접 입력하세요.'
+        : categories.some((c) => c.reserved) ? '항목별 사용·예약 금액 / 계획 금액' : '항목별 사용 금액 / 계획 금액',
       categories,
     },
   };

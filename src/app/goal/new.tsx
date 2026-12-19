@@ -16,7 +16,7 @@ import { DatePickerSheet } from '@/components/schedule/date-picker-sheet';
 import { BottomBar, CheckCard, PrimaryButton, SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
 import { GOAL_CATEGORIES, goalLabels, goalCode, type GoalCategory } from '@/data/goal-mock';
-import { MonthView, Notice, useTask } from '@/components/month-ui';
+import { MonthView, Notice, useFormTask } from '@/components/month-ui';
 import { save, type Snapshot } from '@/data/month-store';
 import { savingsData } from '@/data/month-views';
 import { choose } from '@/utils/actions';
@@ -41,14 +41,16 @@ const nextDigits = (text: string, prevText: string, prevDigits: string) => {
 // [새 목표] 새 목표 추가
 // ---------------------------------------------------------------------------
 export default function NewGoalScreen() {
-  return <MonthView>{(snapshot) => <GoalForm key={snapshot.home.version} snapshot={snapshot} />}</MonthView>;
-}
-function GoalForm({ snapshot }: { snapshot: Snapshot }) {
   const { id, mode } = useLocalSearchParams<{ id?: string; mode?: string }>();
+  return <MonthView>{(snapshot) => (
+    <GoalForm key={`${mode ?? 'new'}/${id ?? ''}`} id={id} mode={mode} snapshot={snapshot} />
+  )}</MonthView>;
+}
+function GoalForm({ snapshot, id, mode }: { snapshot: Snapshot; id?: string; mode?: string }) {
   const item = snapshot.finance.goals.find((g) => g.goalId === Number(id));
   const editing = !!item && mode === 'edit';
   const funding = !!item && mode === 'deposit';
-  const { pending, error, run } = useTask();
+  const { pending, error, run } = useFormTask(snapshot.home.version);
   const data = {
     today: todayKey(), spare: Math.max(0, snapshot.home.summary!.available),
     defaultName: item?.name ?? '', defaultCategory: item ? goalLabels[item.category] : GOAL_CATEGORIES[0],
@@ -86,6 +88,10 @@ function GoalForm({ snapshot }: { snapshot: Snapshot }) {
 
   const submit = () => void run(async () => {
     if (id && (!item || (!editing && !funding))) throw new Error('목표를 다시 선택해 주세요.');
+    if (cuts.length !== selectedCuts.length) {
+      setSelectedCuts(cuts.map((cut) => cut.id));
+      throw new Error('적용할 수 없는 절감 방안을 제외했어요. 금액을 확인하고 다시 저장해 주세요.');
+    }
     const input = { name: name.trim(), category: goalCode(category), targetAmount: target, targetDate };
     const funds = { fromSpare, cuts: cuts.map((c) => ({ category: c.category, amount: c.amount, tipId: c.id })) };
     const result = await save(snapshot, (api, v) => item

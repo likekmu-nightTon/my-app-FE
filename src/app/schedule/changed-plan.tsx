@@ -20,7 +20,7 @@ export default function ChangedPlanScreen() {
   const { goal: target, budget } = review.base.home.plan;
   const changes = categories
     .filter((k) => option.budgetDelta[k])
-    .map((k) => ({ label: labels[k], before: budget[k], after: budget[k] + (option.budgetDelta[k] ?? 0) }));
+    .map((k) => ({ label: labels[k], before: budget[k] ?? 0, after: (budget[k] ?? 0) + (option.budgetDelta[k] ?? 0) }));
   const saving = (target?.monthlySaving ?? 0) + option.savingDelta;
   if (option.savingDelta) changes.push({ label: '월 저축', before: target?.monthlySaving ?? 0, after: saving });
   const amount = (change.expectedAmount ?? 0) + option.expectedDelta;

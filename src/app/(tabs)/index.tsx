@@ -147,20 +147,18 @@ function SpendingCard({ spending }: { spending: HomeData['spending'] }) {
 }
 
 function PlanCard({ plan }: { plan: HomeData['plan'] }) {
-  const rows = plan.categories.map((c) => ({ ...c, ratio: c.planned ? ratioOf(c.spent, c.planned) : c.spent ? 1 : 0 }));
-
   const openPlan = () => router.push('/plan');
   return (
     <Pressable onPress={openPlan} accessibilityRole="button" accessibilityLabel="지출 계획 보기" style={styles.card}>
       <CardHeader title="이번 달 지출 계획" />
       <Text style={[styles.caption, styles.planSubtitle]}>{plan.subtitle}</Text>
 
-      {rows.map((row) => (
+      {plan.categories.map((row) => (
         <View key={row.id} style={styles.planRow}>
           <View style={styles.planRowTop}>
             <Text style={styles.planName}>{row.name}</Text>
             <Text style={styles.planPlanned}>
-              <Text style={styles.planSpent}>{formatNumber(row.spent)}</Text> / {formatNumber(row.planned)}
+              <Text style={styles.planSpent}>{formatNumber(row.used)}</Text> / {formatNumber(row.planned)}
             </Text>
           </View>
           <ProgressBar

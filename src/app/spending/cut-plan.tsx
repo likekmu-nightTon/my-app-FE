@@ -18,7 +18,7 @@ import { getSettlement, setReceipt } from '@/data/spending-review';
 import { optionDescription, remainingDays } from '@/data/month-views';
 import type { CutOption } from '@/data/spending-mock';
 import { choose } from '@/utils/actions';
-import { fundingOptions, distribute } from '@/data/adjustments';
+import { fundingOptions, distribute, settlementDelta } from '@/data/adjustments';
 import type { Leftover } from '@/types/finance';
 import { labels } from '@/utils/category';
 import { formatNumber, won } from '@/utils/format';
@@ -63,8 +63,8 @@ function Choices({ snapshot }: { snapshot: Snapshot }) {
         title: o.label,
         description: p ? optionDescription(o) : '배분액 ' + won(split?.allocations.find((a) => a.optionCode === o.code)?.amount ??
           (o.code === 'USE_AVAILABLE' ? over : o.totalCutAmount)),
-        amount: split?.allocations.find((a) => a.optionCode === o.code)?.amount ??
-          (o.totalCutAmount || Math.max(Math.abs(o.savingDelta), ...Object.values(o.budgetDelta).map(Math.abs), 0)),
+        amount: p ? settlementDelta(o) : -(split?.allocations.find((a) => a.optionCode === o.code)?.amount ??
+          (o.code === 'USE_AVAILABLE' ? over : o.totalCutAmount)),
         group: o.savingDelta || !Object.keys(o.budgetDelta).length ? 'same' : 'other',
       })
     ),
@@ -122,7 +122,7 @@ function Choices({ snapshot }: { snapshot: Snapshot }) {
             checked={selected.includes(o.id)}
             title={o.title}
             description={o.description}
-            amountText={`-${formatNumber(o.amount)}`}
+            amountText={(o.amount > 0 ? '+' : '') + formatNumber(o.amount)}
             onPress={() => toggle(o.id)}
           />
         ))}

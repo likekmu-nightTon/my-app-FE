@@ -9,7 +9,7 @@ import { Colors } from '@/constants/colors';
 import { formatNumber, won } from '@/utils/format';
 
 const STEP = 10000;
-type VariableMeta = { key: string; name: string; lastMonth: number; recommended?: number; spent: number };
+type VariableMeta = { key: string; name: string; lastMonth: number; recommended?: number };
 const MAX_DIGITS = 13;
 const MAX_AMOUNT = 1_000_000_000_000;
 
@@ -21,12 +21,13 @@ type Props = {
   current: number;
   /** 지금 draft 기준 이번 달 여유 금액 */
   spare: number;
+  spareAfter: (amount: number) => number;
   onClose: () => void;
   onApply: (amount: number) => void;
 };
 
 /** [예산 시트] 변동 지출 한 항목의 이번 달 예산 입력 */
-export function BudgetSheet({ visible, item, current, spare, onClose, onApply }: Props) {
+export function BudgetSheet({ visible, item, current, spare, spareAfter, onClose, onApply }: Props) {
   const [digits, setDigits] = useState('');
 
   // 열릴 때마다 그 항목의 현재 draft 금액으로 초기화 (렌더 중 이전 값 비교)
@@ -53,7 +54,7 @@ export function BudgetSheet({ visible, item, current, spare, onClose, onApply }:
         ? { text: '지난달과 같아요', color: Colors.textSecondary }
         : { text: `지난달보다 ${won(diff)} 많아요`, color: Colors.danger };
 
-  const nextSpare = spare - Math.max(amount, item.spent) + Math.max(current, item.spent);
+  const nextSpare = spareAfter(amount);
   const worse = nextSpare < spare;
 
   return (

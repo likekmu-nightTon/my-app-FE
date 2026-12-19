@@ -4,6 +4,14 @@ import type { Allocation } from '../types/finance';
 import { labels } from '../utils/category';
 import { won } from '../utils/format';
 
+export function settlementDelta(option: Option) {
+  if (option.code === 'NONE') return 0;
+  if (option.savingDelta) return option.savingDelta;
+  // 복합 감액은 개별 금액의 최댓값 대신 전체 감액을 표시한다.
+  if (option.totalCutAmount) return -option.totalCutAmount;
+  return Object.values(option.budgetDelta).reduce((sum, delta) => sum + delta, 0);
+}
+
 export function fundingOptions({ home }: Snapshot, warning: Warning): Option[] {
   const options = [...warning.options];
   let capacity = 0;

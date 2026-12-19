@@ -1,7 +1,9 @@
 export const categories = ['FOOD', 'TRANSIT', 'SUBSCRIPTION', 'SHOPPING', 'CAFE', 'SOCIAL', 'DAILY', 'HOBBY'] as const;
 export type Category = (typeof categories)[number];
 export type Priority = 'ESSENTIAL' | 'KEEP' | 'REDUCE' | 'INCREASE';
-export type Amounts = Record<Category, number>;
+// 기존 7개 항목 계획에서는 카페 또는 약속 예산이 없을 수 있다.
+type PlanFields<T> = Record<Exclude<Category, 'CAFE' | 'SOCIAL'>, T> & Partial<Record<'CAFE' | 'SOCIAL', T>>;
+export type Amounts = PlanFields<number>;
 export type Income = { allowance: number; partTime: number; other: number };
 export type Goal = {
   name: string;
@@ -10,7 +12,7 @@ export type Goal = {
   savedAmount: number;
   monthlySaving: number;
 };
-export type DraftInput = { last: Amounts; priority: Record<Category, Priority> };
+export type DraftInput = { last: Amounts; priority: PlanFields<Priority> };
 export type Plan = DraftInput & { income: Income; budget: Amounts; goal: Goal | null };
 export type Option = {
   code: string;
