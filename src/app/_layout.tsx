@@ -1,18 +1,41 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { Tabs } from 'expo-router/js-tabs';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { AddMenuLayer, type AddMenuItemKey } from '@/components/add-menu';
+import { TabBar } from '@/components/tab-bar';
 
-SplashScreen.preventAutoHideAsync();
+export default function RootLayout() {
+  // + 메뉴 열림 상태: 탭 레이아웃 수준에서 관리 → 모든 탭에서 공유
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+  const handleSelect = (key: AddMenuItemKey) => {
+    setAddMenuOpen(false);
+    console.log('[add-menu] selected:', key);
+  };
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <View style={styles.root}>
+      <StatusBar style="dark" />
+      <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <TabBar {...props} />}>
+        <Tabs.Screen name="index" options={{ title: '홈' }} />
+        <Tabs.Screen name="savings" options={{ title: '절약' }} />
+        <Tabs.Screen name="calendar" options={{ title: '캘린더' }} />
+        <Tabs.Screen name="goals" options={{ title: '목표' }} />
+      </Tabs>
+      <AddMenuLayer
+        open={addMenuOpen}
+        onToggle={() => setAddMenuOpen((v) => !v)}
+        onClose={() => setAddMenuOpen(false)}
+        onSelect={handleSelect}
+      />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+});
