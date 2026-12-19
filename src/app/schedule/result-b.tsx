@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -13,27 +13,31 @@ import {
   StatRow,
 } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MOCK_RESULT_B, toShortDate, type ChangedPlanParams, type ScheduleResultParams } from '@/data/schedule-mock';
+import { MissingReview, useScheduleReview } from '@/components/schedule/review';
+import { Notice } from '@/components/month-ui';
+import { setReview } from '@/data/review-store';
+import { optionDescription } from '@/data/month-views';
 import { formatNumber, won } from '@/utils/format';
 
 export default function ResultBScreen() {
-  const params = useLocalSearchParams<ScheduleResultParams>();
-  // TODO: 백엔드 응답으로 교체
-  const data = MOCK_RESULT_B;
-  const subtitle = [params.name, toShortDate(params.date ?? ''), params.category].filter(Boolean).join(' · ');
-  const [selectedId, setSelectedId] = useState(data.options[0].id);
-
-  const adjust = () => {
-    const next: ChangedPlanParams = {
-      name: params.name ?? '',
-      date: params.date ?? '',
-      category: params.category ?? '',
-      amount: params.amount ?? String(data.expectedSpend),
-      option: selectedId,
-    };
-    router.push({ pathname: '/schedule/changed-plan', params: next });
+  const { review, error, disabled } = useScheduleReview();
+  const [selectedId, setSelectedId] = useState(review?.code ?? review?.preview.options[0]?.code ?? '');
+  if (!review || review.change.action === 'DELETE') return <MissingReview />;
+  const { change, preview } = review;
+  const subtitle = change.title + ' · ' + change.date + ' · ' + review.category;
+  const remaining = Math.max(0, preview.categoryImpact?.remainingBefore ?? ((change.expectedAmount ?? 0) - preview.shortfall));
+  const data = {
+    overAmount: preview.shortfall,
+    expectedSpend: change.expectedAmount ?? 0,
+    categoryRemaining: remaining,
+    bar: { remaining, over: preview.shortfall, total: remaining + preview.shortfall },
+    impact: { before: preview.availableBefore ?? 0, after: preview.availableBeforeAdjustment },
+    options: preview.options.map((o) => ({ id: o.code, title: o.label, description: optionDescription(o) })),
   };
-
+  const adjust = () => {
+    setReview({ ...review, code: selectedId });
+    router.push('/schedule/changed-plan');
+  };
   return (
     <View style={styles.screen}>
       <ScreenHeader />
@@ -52,7 +56,7 @@ export default function ResultBScreen() {
           <StatRow label="예상 지출">
             <Text style={styles.bigValue}>{won(data.expectedSpend)}</Text>
           </StatRow>
-          <StatRow label="카테고리 남은 예산">
+          <StatRow label={preview.categoryImpact ? review.category + ' 남은 예산' : '사용 가능한 금액'}>
             <Text style={styles.value}>{won(data.categoryRemaining)}</Text>
           </StatRow>
           <View style={styles.barWrap}>
@@ -70,11 +74,11 @@ export default function ResultBScreen() {
           </View>
           <View style={styles.impactBox}>
             <Text style={styles.impactText}>
-              그대로 쓰면 {data.impact.goalName} 예산이{' '}
+              그대로 쓰면 여유 금액이{' '}
               <Text style={styles.bold}>
                 {formatNumber(data.impact.before)} → {won(data.impact.after)}
               </Text>
-              으로 줄어요
+              으로 바뀌어요
             </Text>
           </View>
         </View>
@@ -94,7 +98,10 @@ export default function ResultBScreen() {
       </ScrollView>
 
       <BottomBar>
-        <PrimaryButton label="이 방안으로 계획 조정" onPress={adjust} />
+        <Notice
+          text={error || (!data.options.length ? '가능한 방안이 없어요. 예상 금액이나 월 계획을 수정해 주세요.' : '')}
+        />
+        <PrimaryButton disabled={disabled || !selectedId} label="이 방안으로 계획 조정" onPress={adjust} />
       </BottomBar>
     </View>
   );

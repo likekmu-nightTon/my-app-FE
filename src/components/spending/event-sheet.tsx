@@ -5,12 +5,13 @@ import { BottomSheet } from '@/components/bottom-sheet';
 import { Icon } from '@/components/icon';
 import { PrimaryButton, RadioCard } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MOCK_SPENDING_FORM, NO_EVENT_ID } from '@/data/spending-mock';
+import type { MonthEvent } from '@/types/api';
 import { won } from '@/utils/format';
 
-const data = MOCK_SPENDING_FORM;
+const NO_EVENT_ID = '';
 
 type Props = {
+  events: MonthEvent[];
   visible: boolean;
   /** 입력 화면에서 이미 연결한 일정 id (없으면 null) */
   linkedEventId: string | null;
@@ -22,8 +23,17 @@ type Props = {
 };
 
 /** [시트] 연결할 일정. 기본 Modal로 아래에서 올라온다. */
-export function EventSheet({ visible, linkedEventId, amount, onClose, onConfirm }: Props) {
-  const initial = linkedEventId ?? data.todayEventId;
+export function EventSheet({ events, visible, linkedEventId, amount, onClose, onConfirm }: Props) {
+  const data = {
+    calendarSource: '이번 달 일정',
+    events: events.map((e) => ({
+      id: String(e.eventId),
+      title: e.title,
+      expected: e.expectedAmount,
+      when: e.date + (e.actualAmount === null ? '' : ' · 정산 완료 ' + won(e.actualAmount)),
+    })),
+  };
+  const initial = linkedEventId ?? NO_EVENT_ID;
   const [draft, setDraft] = useState(initial);
 
   // 열릴 때마다 선택 상태를 초기화 (렌더 중 이전 값 비교)
@@ -77,10 +87,7 @@ export function EventSheet({ visible, linkedEventId, amount, onClose, onConfirm 
       </ScrollView>
 
       <View style={styles.button}>
-        <PrimaryButton
-          label="이 일정에 연결하기"
-          onPress={() => onConfirm(draft === NO_EVENT_ID ? null : draft)}
-        />
+        <PrimaryButton label="이 일정에 연결하기" onPress={() => onConfirm(draft === NO_EVENT_ID ? null : draft)} />
       </View>
     </BottomSheet>
   );

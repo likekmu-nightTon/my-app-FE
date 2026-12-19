@@ -36,16 +36,15 @@ export const shortDotDate = (key: string) => {
   return `${year}.${month}.${day}`;
 };
 
-/** 남은 개월 수(최소 1)와 매달 모을 금액(1,000원 단위 올림). 날짜가 없으면 둘 다 null */
+/** 남은 개월 수(최소 1)와 매달 모을 금액(원 단위 올림, 이번 달 포함). 날짜가 없으면 둘 다 null */
 export function monthlyPlan(remaining: number, targetDate: string | null, today: string) {
-  const months = targetDate ? Math.max(1, monthIndex(targetDate) - monthIndex(today)) : null;
-  const monthly = months ? Math.ceil(remaining / months / 1000) * 1000 : null;
+  const months = targetDate ? Math.max(1, monthIndex(targetDate) - monthIndex(today) + 1) : null;
+  const monthly = months ? Math.ceil(remaining / months) : null;
   return { months, monthly };
 }
 
 export function newGoalNumbers({ target, fromSpare, cutTotal, targetDate, today, spare }: Input) {
-  /** 이번 달 목표에 넣는 돈 (목표 금액까지만) */
-  const contribute = Math.min(target, fromSpare + cutTotal);
+  const contribute = fromSpare + cutTotal;
   /** 그중 여유 금액에서 넣은 돈 / 절감 방안으로 넣은 돈 */
   const spareIn = Math.min(fromSpare, contribute);
   const cutIn = contribute - spareIn;
@@ -53,6 +52,6 @@ export function newGoalNumbers({ target, fromSpare, cutTotal, targetDate, today,
   const spareLeft = spare - fromSpare;
   const { months, monthly } = monthlyPlan(remaining, targetDate, today);
   const dDay = targetDate ? daysBetween(today, targetDate) : null;
-  const percent = target > 0 ? Math.round((contribute / target) * 100) : 0;
+  const percent = target > 0 ? Math.round((contribute * 1000) / target) / 10 : 0;
   return { contribute, spareIn, cutIn, remaining, spareLeft, months, monthly, dDay, percent };
 }

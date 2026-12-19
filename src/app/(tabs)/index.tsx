@@ -1,22 +1,32 @@
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
 import { ProgressBar } from '@/components/progress-bar';
 import { Colors } from '@/constants/colors';
-import { MOCK_HOME, type ExpenseCategory } from '@/data/mock';
+import { MonthView } from '@/components/month-ui';
+import { type Snapshot, loadMonth } from '@/data/month-store';
+import { homeData } from '@/data/month-views';
+import { dDay } from '@/utils/date';
 import { formatNumber, ratioOf, won } from '@/utils/format';
+type HomeData = ReturnType<typeof homeData>;
 
 /** 사용률이 이 값 이상이면 주황 바 */
 const WARNING_RATIO = 0.8;
 
-const EXPENSE_ICONS: Record<ExpenseCategory, { ios: 'fork.knife' | 'play.rectangle' | 'tram.fill'; android: 'restaurant' | 'smart_display' | 'subway' }> = {
-  food: { ios: 'fork.knife', android: 'restaurant' },
-  subscription: { ios: 'play.rectangle', android: 'smart_display' },
-  transport: { ios: 'tram.fill', android: 'subway' },
-};
+const EXPENSE_ICONS = {
+  FOOD: { ios: 'fork.knife', android: 'restaurant' },
+  SUBSCRIPTION: { ios: 'play.rectangle', android: 'smart_display' },
+  TRANSIT: { ios: 'tram.fill', android: 'subway' },
+  SHOPPING: { ios: 'bag', android: 'shopping_bag' },
+  DAILY: { ios: 'cart', android: 'shopping_cart' },
+  HOBBY: { ios: 'figure.run', android: 'fitness_center' },
+  EVENT: { ios: 'calendar', android: 'calendar_month' },
+  SOCIAL: { ios: 'person.2', android: 'group' },
+  CAFE: { ios: 'cup.and.saucer', android: 'local_cafe' },
+} as const;
 
 const CHEVRON = { ios: 'chevron.right', android: 'chevron_right' } as const;
 
@@ -24,8 +34,16 @@ const CHEVRON = { ios: 'chevron.right', android: 'chevron_right' } as const;
 // screen
 // ---------------------------------------------------------------------------
 export default function HomeScreen() {
+  return (
+    <MonthView tab allowEmpty>
+      {(snapshot) => <Home snapshot={snapshot} />}
+    </MonthView>
+  );
+}
+
+function Home({ snapshot }: { snapshot: Snapshot }) {
   const insets = useSafeAreaInsets();
-  const data = MOCK_HOME;
+  const data = homeData(snapshot);
 
   return (
     <View style={styles.screen}>
@@ -42,6 +60,7 @@ export default function HomeScreen() {
 
       <ScrollView
         style={styles.scroll}
+        refreshControl={<RefreshControl refreshing={false} onRefresh={() => void loadMonth()} />}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
         <GoalCard goal={data.goal} />
@@ -55,39 +74,35 @@ export default function HomeScreen() {
 // ---------------------------------------------------------------------------
 // cards
 // ---------------------------------------------------------------------------
-function CardHeader({ title, children, onPress }: { title: string; children?: ReactNode; onPress?: () => void }) {
+function CardHeader({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <View style={styles.cardHeader}>
       <Text style={styles.cardTitle}>{title}</Text>
       {children}
-      <Pressable
-        hitSlop={12}
-        style={styles.chevron}
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={`${title} 더보기`}>
+      <View style={styles.chevron}>
         <Icon name={CHEVRON} size={16} color={Colors.primary} />
-      </Pressable>
+      </View>
     </View>
   );
 }
 
-function GoalCard({ goal }: { goal: typeof MOCK_HOME.goal }) {
-  // nonce: 목표 탭이 이미 열려 다른 목표를 보고 있어도 다시 맞추도록
+function GoalCard({ goal }: { goal: HomeData['goal'] }) {
   const openGoals = () =>
-    router.navigate({ pathname: '/goals', params: { goal: goal.id, nonce: String(Date.now()) } });
+    goal.target ? router.navigate({ pathname: '/goals', params: { goal: goal.id, nonce: String(Date.now()) } }) : router.push({ pathname: '/plan', params: { edit: 'goal' } });
   return (
     <Pressable onPress={openGoals} accessibilityRole="button" accessibilityLabel="목표 보기" style={styles.card}>
-      <CardHeader title="목표" onPress={openGoals}>
+      <CardHeader title="목표">
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>절약하면 최대 {won(goal.maxSavings)}</Text>
+          <Text style={styles.badgeText}>
+            {goal.target ? '현재 ' + goal.current + '% · 예상 ' + goal.projected + '%' : '목표 설정'}
+          </Text>
         </View>
       </CardHeader>
 
       <View style={styles.goalTitleRow}>
         <Text style={styles.goalTitle}>{goal.title}</Text>
         <View style={styles.dDay}>
-          <Text style={styles.dDayText}>D-{goal.daysLeft}</Text>
+          <Text style={styles.dDayText}>{goal.target ? (goal.daysLeft === null ? '기한 없음' : dDay(goal.daysLeft)) : '미설정'}</Text>
         </View>
       </View>
 
@@ -101,11 +116,11 @@ function GoalCard({ goal }: { goal: typeof MOCK_HOME.goal }) {
   );
 }
 
-function SpendingCard({ spending }: { spending: typeof MOCK_HOME.spending }) {
+function SpendingCard({ spending }: { spending: HomeData['spending'] }) {
   const openRecord = () => router.push('/record');
   return (
     <Pressable onPress={openRecord} accessibilityRole="button" accessibilityLabel="전체 내역 보기" style={styles.card}>
-      <CardHeader title="현재 지출 내역" onPress={openRecord} />
+      <CardHeader title="현재 지출 내역" />
 
       <View style={styles.spentRow}>
         <Text style={styles.spentAmount}>{won(spending.spent)}</Text>
@@ -114,9 +129,7 @@ function SpendingCard({ spending }: { spending: typeof MOCK_HOME.spending }) {
 
       <ProgressBar ratio={ratioOf(spending.spent, spending.planned)} color={Colors.primary} />
 
-      <Text style={[styles.caption, styles.allowance]}>
-        남은 {spending.remainingDays}일 동안 하루 {won(spending.dailyAllowance)}까지 쓸 수 있어요
-      </Text>
+      <Text style={[styles.caption, styles.allowance]}>{spending.caption}</Text>
 
       <View style={styles.recentBox}>
         {spending.recent.map((item) => (
@@ -133,13 +146,13 @@ function SpendingCard({ spending }: { spending: typeof MOCK_HOME.spending }) {
   );
 }
 
-function PlanCard({ plan }: { plan: typeof MOCK_HOME.plan }) {
-  const rows = plan.categories.map((c) => ({ ...c, ratio: ratioOf(c.spent, c.planned) }));
+function PlanCard({ plan }: { plan: HomeData['plan'] }) {
+  const rows = plan.categories.map((c) => ({ ...c, ratio: c.planned ? ratioOf(c.spent, c.planned) : c.spent ? 1 : 0 }));
 
   const openPlan = () => router.push('/plan');
   return (
     <Pressable onPress={openPlan} accessibilityRole="button" accessibilityLabel="지출 계획 보기" style={styles.card}>
-      <CardHeader title="이번 달 지출 계획" onPress={openPlan} />
+      <CardHeader title="이번 달 지출 계획" />
       <Text style={[styles.caption, styles.planSubtitle]}>{plan.subtitle}</Text>
 
       {rows.map((row) => (

@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -12,46 +12,42 @@ import {
   StatRow,
 } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { registerEvent } from '@/data/calendar-store';
-import {
-  MOCK_RESULT_A,
-  SCHEDULE_CATEGORY_KEY,
-  toShortDate,
-  type ScheduleCategory,
-  type ScheduleResultParams,
-} from '@/data/schedule-mock';
-import { parseDotDate } from '@/utils/date';
+import { MissingReview, useScheduleReview } from '@/components/schedule/review';
+import { Notice } from '@/components/month-ui';
 import { formatNumber, won } from '@/utils/format';
 
 export default function ResultAScreen() {
-  const params = useLocalSearchParams<ScheduleResultParams>();
-  // TODO: 백엔드 응답으로 교체
-  const data = MOCK_RESULT_A;
-  const subtitle = [params.name, toShortDate(params.date ?? ''), params.category].filter(Boolean).join(' · ');
-
-  const register = () => {
-    const date = parseDotDate(params.date ?? '');
-    if (date) {
-      const label = params.category ?? '';
-      const key = SCHEDULE_CATEGORY_KEY[label as ScheduleCategory] ?? null;
-      registerEvent({
-        title: params.name ?? '',
-        date,
-        time: params.time ?? '',
-        category: key ?? 'social',
-        categoryLabel: key ? undefined : label,
-        amount: params.amount ? Number(params.amount) : null,
-      });
-    }
-    // 쌓인 추가 일정 화면(추가 일정, 결과 A)을 비우고 캘린더 탭으로.
-    // nonce: 캘린더 탭이 이미 열려 같은 날짜 param을 받았던 경우에도 다시 맞추도록
-    if (router.canDismiss()) router.dismissAll();
-    router.navigate({
-      pathname: '/calendar',
-      params: date ? { date, nonce: String(Date.now()) } : {},
-    });
+  const { review, confirm: register, disabled, error } = useScheduleReview();
+  if (!review) return <MissingReview />;
+  const { change, base, preview } = review;
+  const old = change.action === 'CREATE' ? undefined : base.events.find((e) => e.eventId === change.eventId);
+  const remove = change.action === 'DELETE';
+  const expectedSpend = remove ? 0 : (old?.actualAmount ?? change.expectedAmount ?? 0);
+  const subtitle = remove ? (old?.title ?? '') : change.title + ' · ' + change.date + ' · ' + review.category;
+  const before = preview.availableBefore ?? base.home.summary?.available ?? 0;
+  const after = preview.availableBeforeAdjustment;
+  const impact = preview.categoryImpact;
+  const unestimated = preview.status === 'UNESTIMATED';
+  const used = (base.home.summary?.actualSpent ?? 0) - (old?.actualAmount ?? 0);
+  const data = {
+    title: remove
+      ? '이 일정을 삭제할까요?'
+      : old?.status === 'SETTLED'
+        ? '정산액은 유지돼요'
+        : unestimated ? '예상 금액은 나중에 입력할 수 있어요' : '예산 안에서 쓸 수 있어요',
+    expectedSpend,
+    categoryRemaining: impact?.remainingBefore ?? before,
+    bar: { used, total: used + expectedSpend + Math.max(0, after), thisEvent: expectedSpend, left: Math.max(0, after) },
+    afterRegister: {
+      categoryLabel: impact ? review.category + ' 예산 잔액' : '일정 반영액',
+      before: impact?.remainingBefore ?? old?.actualAmount ?? old?.expectedAmount ?? 0,
+      after: impact?.remainingAfter ?? expectedSpend,
+      monthlySpare: after,
+      tip: remove
+        ? '연결된 정산도 삭제돼요. 이미 조정한 예산과 저축 계획은 유지돼요.'
+        : '확정하면 캘린더와 월 계획에 반영돼요.',
+    },
   };
-
   const legend = [
     { color: Colors.segmentUsed, label: `이미 사용 ${formatNumber(data.bar.used)}` },
     { color: Colors.primary, label: `이번 일정 ${formatNumber(data.bar.thisEvent)}` },
@@ -66,9 +62,9 @@ export default function ResultAScreen() {
 
         <View style={styles.grayCard}>
           <StatRow label="예상 지출">
-            <Text style={styles.bigValue}>{won(data.expectedSpend)}</Text>
+            <Text style={styles.bigValue}>{unestimated ? '미입력' : won(data.expectedSpend)}</Text>
           </StatRow>
-          <StatRow label="카테고리 남은 예산">
+          <StatRow label={impact ? review.category + ' 남은 예산' : '현재 여유 금액'}>
             <Text style={styles.value}>{won(data.categoryRemaining)}</Text>
           </StatRow>
           <View style={styles.barWrap}>
@@ -91,7 +87,7 @@ export default function ResultAScreen() {
         </View>
 
         <View style={styles.outlineCard}>
-          <Text style={styles.cardTitle}>등록하면 이렇게 바뀌어요</Text>
+          <Text style={styles.cardTitle}>확정하면 이렇게 바뀌어요</Text>
           <StatRow label={data.afterRegister.categoryLabel}>
             <Text style={styles.changeText}>
               {formatNumber(data.afterRegister.before)} →{' '}
@@ -99,15 +95,20 @@ export default function ResultAScreen() {
             </Text>
           </StatRow>
           <StatRow label="이번 달 여유 금액">
-            <Text style={styles.bigValue}>{won(data.afterRegister.monthlySpare)} 유지</Text>
+            <Text style={styles.bigValue}>{won(data.afterRegister.monthlySpare)}</Text>
           </StatRow>
           <Text style={styles.tip}>{data.afterRegister.tip}</Text>
         </View>
       </ScrollView>
 
       <BottomBar>
-        <PrimaryButton label="일정 등록하기" onPress={register} />
-        <SecondaryButton label="금액 다시 입력" onPress={() => router.back()} />
+        <Notice text={error} />
+        <PrimaryButton
+          label={remove ? '삭제 확정' : old ? '수정 확정' : '일정 등록하기'}
+          disabled={disabled}
+          onPress={register}
+        />
+        <SecondaryButton label={remove ? '돌아가기' : '금액 다시 입력'} onPress={() => router.back()} />
       </BottomBar>
     </View>
   );

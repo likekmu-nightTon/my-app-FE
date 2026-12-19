@@ -1,4 +1,8 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
+import { MonthView, Notice, useTask } from '@/components/month-ui';
+import { save, type Snapshot } from '@/data/month-store';
+import { previewFixed } from '@/data/plan-store';
+import type { FixedInput } from '@/types/finance';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -7,30 +11,45 @@ import { PaydaySheet } from '@/components/plan/payday-sheet';
 import { PlanButton } from '@/components/plan/plan-button';
 import { BottomBar, SCREEN_PADDING, ScreenHeader } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MOCK_PLAN, type FixedCategory, type FixedCycle } from '@/data/plan-mock';
-import { addFixed, monthlyOf, planTotals, usePlanStore } from '@/data/plan-store';
+import type { FixedCategory, FixedCycle } from '@/data/plan-mock';
 import { formatNumber, won } from '@/utils/format';
 import { CYCLE_LABELS, CYCLES, paydayLabel, paydayOptions, scheduleLabel } from '@/utils/plan';
 
-const defaults = MOCK_PLAN.addFixedDefaults;
-const MAX_DIGITS = 9;
+const fixedCategories: { key: FixedCategory; label: string }[] = [
+  { key: 'telecom', label: '통신' },
+  { key: 'subscription', label: '구독' },
+  { key: 'transport', label: '교통' },
+  { key: 'housing', label: '주거 · 관리비' },
+  { key: 'insurance', label: '보험' },
+  { key: 'school', label: '학비 · 교재' },
+  { key: 'etc', label: '기타' },
+];
+
+const monthlyOf = (amount: number, cycle: FixedCycle) =>
+  cycle === 'yearly' ? Math.floor(amount / 12) : cycle === 'weekly' ? amount * 4 : amount;
+
+const defaults = { name: '', category: 'telecom' as const, amount: '', cycle: 'monthly' as const, payday: 1 };
+const MAX_DIGITS = 13;
 
 // ---------------------------------------------------------------------------
 // [고정 추가] 고정 지출 추가
 // ---------------------------------------------------------------------------
 export default function AddFixedScreen() {
-  const { draft } = usePlanStore();
-
-  const [name, setName] = useState(defaults.name);
-  const [category, setCategory] = useState<FixedCategory>(defaults.category);
-  /** 숫자만 담는다 (콤마·"원" 없이) */
-  const [amountDigits, setAmountDigits] = useState(String(defaults.amount));
-  const [cycle, setCycle] = useState<FixedCycle>(defaults.cycle);
-  const [payday, setPayday] = useState(defaults.payday);
+  return <MonthView>{(data) => <FixedForm key={data.home.version} data={data} />}</MonthView>;
+}
+function FixedForm({ data }: { data: Snapshot }) {
+  const { id } = useLocalSearchParams<{ id?: string }>();
+  const item = data.finance.fixedExpenses.find((f) => f.fixedId === Number(id));
+  const { pending, run, error } = useTask();
+  const [name, setName] = useState(item?.name ?? defaults.name);
+  const [category, setCategory] = useState<FixedCategory>((item?.category.toLowerCase() as FixedCategory) ?? defaults.category);
+  const [amountDigits, setAmountDigits] = useState(String(item?.amount ?? defaults.amount));
+  const [cycle, setCycle] = useState<FixedCycle>((item?.cycle.toLowerCase() as FixedCycle) ?? defaults.cycle);
+  const [payday, setPayday] = useState(item?.payMonth ?? item?.payDay ?? defaults.payday);
+  const [included, setIncluded] = useState(item?.includedInBudget ?? false);
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const amount = Number(amountDigits || '0');
-  const canAdd = name.trim().length > 0 && amountDigits.length > 0;
 
   const amountText = amountDigits ? won(amount) : '';
   const onChangeAmount = (text: string) => {
@@ -47,25 +66,29 @@ export default function AddFixedScreen() {
   };
 
   // 추가 전 / 후 비교 (지금 [계획] draft 기준)
-  const before = planTotals(draft);
-  const added = monthlyOf(amount, cycle);
-  const after = { fixed: before.fixed + added, spare: before.spare - added, goalBudget: before.goalBudget - added };
-
-  const submit = () => {
-    addFixed({
-      id: `f-${Date.now()}`,
-      name: name.trim(),
-      category,
-      amount,
-      cycle,
-      description: scheduleLabel(cycle, payday),
-    });
-    router.back();
+  const before = {
+    fixed: data.finance.totals?.fixedCost ?? 0,
+    spare: data?.home.summary?.available ?? 0,
+    goalBudget: data?.home.plan?.goal?.monthlySaving ?? 0,
   };
+  const added = monthlyOf(amount, cycle);
+  const eligible = category === 'transport' || category === 'subscription';
+  const input: FixedInput = {
+    name: name.trim(), amount, category: category.toUpperCase() as FixedInput['category'],
+    cycle: cycle.toUpperCase() as FixedInput['cycle'],
+    payDay: cycle === 'yearly' ? (item?.payMonth === payday ? item.payDay : 1) : payday,
+    payMonth: cycle === 'yearly' ? payday : null, includedInBudget: eligible && included,
+  };
+  const after = { ...previewFixed(data, { ...input, monthlyAmount: added, fixedId: item?.fixedId ?? 0 }), goalBudget: before.goalBudget };
+  const submit = () => void run(async () => {
+    if (id && !item) throw new Error('이미 삭제된 고정비예요.');
+    await save(data, (api, v) => api.saveFixed(v, input, item?.fixedId));
+    router.back();
+  });
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="고정 지출 추가" />
+      <ScreenHeader title={item ? '고정 지출 수정' : '고정 지출 추가'} />
 
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
@@ -73,8 +96,8 @@ export default function AddFixedScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
-          <Text style={styles.intro}>
-            매달 빠져나가는 돈을 등록해 두면 지출 계획을 세울 때 자동으로 계산에 포함돼요.
+          <Text style={styles.intro} accessibilityRole={eligible ? 'button' : undefined} onPress={eligible ? () => setIncluded(!included) : undefined}>
+            {eligible ? (included ? '기존 예산에 포함 · 눌러서 별도 계산' : '별도 고정비 · 눌러서 기존 예산에 포함') : '반복 지출을 월 단위로 환산해 계획에 반영해요.'}
           </Text>
 
           <Text style={[styles.label, styles.firstLabel]}>항목 이름</Text>
@@ -90,7 +113,7 @@ export default function AddFixedScreen() {
 
           <Text style={styles.label}>카테고리</Text>
           <View style={styles.chips}>
-            {MOCK_PLAN.fixedCategories.map((c) => {
+            {fixedCategories.map((c) => {
               const on = c.key === category;
               return (
                 <Pressable
@@ -155,12 +178,17 @@ export default function AddFixedScreen() {
               to={after.spare}
               toColor={after.spare < 0 ? Colors.danger : Colors.primary}
             />
-            <PreviewRow label={`${MOCK_PLAN.goalTitle} 예산`} from={before.goalBudget} to={after.goalBudget} />
+            <PreviewRow
+              label={`${data?.home.plan?.goal?.name ?? '저축'} 예산`}
+              from={before.goalBudget}
+              to={after.goalBudget}
+            />
           </View>
         </ScrollView>
 
         <BottomBar>
-          <PlanButton label="고정 지출 추가하기" disabled={!canAdd} onPress={submit} />
+          <Notice text={error} />
+          <PlanButton label={item ? '고정 지출 수정' : '고정 지출 저장'} disabled={!name.trim() || amount < 1 || pending} onPress={submit} />
         </BottomBar>
       </KeyboardAvoidingView>
 
@@ -192,6 +220,7 @@ function PreviewRow({ label, from, to, toColor }: { label: string; from: number;
 // ---------------------------------------------------------------------------
 // styles (기준: iPhone 16, 393pt. 디자인 px / 2.98)
 // ---------------------------------------------------------------------------
+
 const styles = StyleSheet.create({
   screen: {
     flex: 1,

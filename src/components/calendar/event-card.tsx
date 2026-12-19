@@ -8,14 +8,15 @@ import { won } from '@/utils/format';
 type Props = {
   event: CalendarEvent;
   categoryName: string;
-  /** 지난 일정: 오른쪽에 회색 금액만(누를 수 없음) */
+  /** 지난 일정은 금액을 회색으로 표시한다. */
   past?: boolean;
-  /** 금액 버튼 → 금액 시트 */
+  /** 제목을 누르면 수정, 금액을 누르면 정산 */
+  onEdit: () => void;
   onPressAmount: () => void;
 };
 
 /** 일정 카드: 날짜 | 제목 + 시간 · 카테고리 | 금액 버튼 */
-export function EventCard({ event, categoryName, past, onPressAmount }: Props) {
+export function EventCard({ event, categoryName, past, onEdit, onPressAmount }: Props) {
   const { day } = parseDateKey(event.date);
   const filled = event.amount != null;
 
@@ -26,15 +27,18 @@ export function EventCard({ event, categoryName, past, onPressAmount }: Props) {
         <Text style={styles.dateWeek}>{weekdayOf(event.date)}</Text>
       </View>
 
-      <View style={styles.body}>
+      <Pressable
+        style={styles.body}
+        onPress={onEdit}
+        accessibilityRole="button"
+        accessibilityLabel={event.title + ' 수정 · 삭제'}>
         <Text style={styles.title} numberOfLines={1}>
           {event.title}
         </Text>
         <Text style={styles.sub} numberOfLines={1}>
           {event.time ? (
             <>
-              {event.time} ·{' '}
-              {event.justAdded ? <Text style={styles.justAdded}>방금 추가됨</Text> : categoryName}
+              {event.time} · {event.justAdded ? <Text style={styles.justAdded}>방금 추가됨</Text> : categoryName}
             </>
           ) : (
             // 시간 없는 일정: 시간 자리를 비우고 카테고리
@@ -49,17 +53,23 @@ export function EventCard({ event, categoryName, past, onPressAmount }: Props) {
             </>
           )}
         </Text>
-      </View>
+      </Pressable>
 
       {past ? (
-        <Text style={styles.pastAmount}>{filled ? won(event.amount!) : '-'}</Text>
+        <Text onPress={onPressAmount} accessibilityRole="button" accessibilityLabel="정산" style={styles.pastAmount}>
+          {filled ? won(event.amount!) : '-'}
+        </Text>
       ) : (
         <Pressable
           onPress={onPressAmount}
           hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel={filled ? `예상 지출 ${won(event.amount!)} 수정` : '금액 입력'}
-          style={({ pressed }) => [styles.pill, filled ? styles.pillFilled : styles.pillNeeded, pressed && styles.pressed]}>
+          accessibilityLabel={categoryName + ' ' + won(event.amount ?? 0) + ' 정산'}
+          style={({ pressed }) => [
+            styles.pill,
+            filled ? styles.pillFilled : styles.pillNeeded,
+            pressed && styles.pressed,
+          ]}>
           <Text style={[styles.pillText, { color: filled ? Colors.primary : Colors.danger }]}>
             {filled ? won(event.amount!) : '금액 입력'}
           </Text>

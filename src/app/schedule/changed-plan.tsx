@@ -1,43 +1,51 @@
-// TODO: 선택한 방안과 백엔드 응답에 따라 바뀐 부분 표시
-// 지금은 선택한 방안과 상관없이 "식비에서 25,000원 옮기기" 결과로 고정 표시한다.
-import { useLocalSearchParams } from 'expo-router';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { goHome, PrimaryButton, SCREEN_PADDING, ScreenHeader, SegmentBar } from '@/components/schedule/parts';
+import { PrimaryButton, SCREEN_PADDING, ScreenHeader, SegmentBar } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MOCK_CHANGED_PLAN, toShortDate, type ChangedPlanParams } from '@/data/schedule-mock';
+import { MissingReview, useScheduleReview } from '@/components/schedule/review';
+import { Notice } from '@/components/month-ui';
+import { categories } from '@/types/api';
+import { labels } from '@/utils/category';
+import { dDay } from '@/utils/date';
 import { formatNumber, won } from '@/utils/format';
-
-/** 하단 고정 버튼 영역 높이(버튼 56 + 위 여백 12 + 아래 여백 12) */
 const BOTTOM_BAR_HEIGHT = 80;
 
 export default function ChangedPlanScreen() {
-  const params = useLocalSearchParams<ChangedPlanParams>();
   const insets = useSafeAreaInsets();
-  // TODO: 백엔드 응답으로 교체
-  const data = MOCK_CHANGED_PLAN;
-  const { goal } = data;
-
-  const thisEventAmount = Number(params.amount);
+  const { review, confirm, disabled, error } = useScheduleReview();
+  const option = review?.preview.options.find((o) => o.code === review.code);
+  if (!review || !option || review.change.action === 'DELETE' || !review.base.home.plan) return <MissingReview />;
+  const { change, base } = review;
+  const { goal: target, budget } = review.base.home.plan;
+  const changes = categories
+    .filter((k) => option.budgetDelta[k])
+    .map((k) => ({ label: labels[k], before: budget[k], after: budget[k] + (option.budgetDelta[k] ?? 0) }));
+  const saving = (target?.monthlySaving ?? 0) + option.savingDelta;
+  if (option.savingDelta) changes.push({ label: '월 저축', before: target?.monthlySaving ?? 0, after: saving });
+  const amount = (change.expectedAmount ?? 0) + option.expectedDelta;
+  const old = change.action === 'UPDATE' ? base.events.find((e) => e.eventId === change.eventId) : null;
+  changes.push({ label: change.title, before: old?.expectedAmount ?? 0, after: amount });
   const events = [
-    {
-      id: 'this',
-      date: toShortDate(params.date ?? ''),
-      title: params.name ?? '',
-      amount: Number.isFinite(thisEventAmount) && params.amount ? thisEventAmount : null,
-    },
-    ...data.otherEvents,
+    { id: 'new', title: change.title, date: change.date, amount },
+    ...base.events
+      .filter((e) => e.eventId !== old?.eventId)
+      .map((e) => ({ ...e, id: String(e.eventId), amount: e.actualAmount ?? e.expectedAmount })),
   ];
-
-  const tripBudget = goal.saved + data.monthlySpare;
-  const toGoal = Math.max(0, goal.target - tripBudget);
-
-  const confirm = () => {
-    console.log('[schedule] confirm plan', params);
-    Alert.alert('계획을 확정했어요', undefined, [{ text: '확인', onPress: goHome }]);
+  const goal = {
+    name: target?.name ?? '목표 미설정',
+    target: target?.targetAmount ?? 0,
+    saved: target?.savedAmount ?? 0,
   };
-
+  const tripBudget = goal.saved + saving;
+  const toGoal = Math.max(0, goal.target - tripBudget);
+  const data = {
+    changes,
+    actionTip: option.label,
+    monthlySpare: option.availableAfter,
+    monthlySpareNote:
+      option.projectedRateAfter === null ? '저축 목표가 없어요.' : '예상 달성률 ' + option.projectedRateAfter + '%',
+  };
   return (
     <View style={styles.screen}>
       <ScreenHeader title="변경된 계획" />
@@ -81,7 +89,7 @@ export default function ChangedPlanScreen() {
                   {[e.date, e.title].filter(Boolean).join(' ')}
                 </Text>
                 {e.amount != null ? (
-                  <Text style={styles.eventAmount}>{won(e.amount)}</Text>
+                  <Text style={styles.eventAmount}>{e.amount === null ? '미입력' : won(e.amount)}</Text>
                 ) : (
                   <Text style={styles.eventEmpty}>미입력</Text>
                 )}
@@ -103,7 +111,7 @@ export default function ChangedPlanScreen() {
         <View style={styles.darkCard}>
           <View style={styles.goalHeader}>
             <Text style={styles.goalTitle}>
-              {goal.name}까지 D-{goal.dDay}
+              {goal.name} {target && base.home.summary?.daysLeft != null ? dDay(base.home.summary.daysLeft) : ''}
             </Text>
             <Text style={styles.goalTarget}>목표 {won(goal.target)}</Text>
           </View>
@@ -112,7 +120,7 @@ export default function ChangedPlanScreen() {
             trackColor={Colors.darkSegmentGray}
             segments={[
               { value: goal.saved, color: Colors.surface },
-              { value: data.monthlySpare, color: Colors.primary },
+              { value: saving, color: Colors.primary },
             ]}
           />
           <View style={styles.legend}>
@@ -122,18 +130,19 @@ export default function ChangedPlanScreen() {
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.dot, { backgroundColor: Colors.primary }]} />
-              <Text style={styles.legendText}>이번 달 여유 {formatNumber(data.monthlySpare)}</Text>
+              <Text style={styles.legendText}>이번 달 저축 {formatNumber(saving)}</Text>
             </View>
           </View>
           <Text style={styles.goalText}>
-            계획대로 지키면 여행 예산이 <Text style={styles.goalBold}>{won(tripBudget)}</Text>이 돼요. 목표까지{' '}
+            계획대로 지키면 저축액이 <Text style={styles.goalBold}>{won(tripBudget)}</Text>이 돼요. 목표까지{' '}
             {won(toGoal)} 남았어요.
           </Text>
         </View>
       </ScrollView>
 
       <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 12 }]}>
-        <PrimaryButton label="이 계획으로 확정" onPress={confirm} />
+        <Notice text={error} />
+        <PrimaryButton disabled={disabled} label="이 계획으로 확정" onPress={confirm} />
       </View>
     </View>
   );

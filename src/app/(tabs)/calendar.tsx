@@ -1,117 +1,78 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AmountSheet } from '@/components/calendar/amount-sheet';
+import { MonthView } from '@/components/month-ui';
 import { EventCard } from '@/components/calendar/event-card';
 import { MonthCalendar, type DotTone } from '@/components/calendar/month-calendar';
 import { SCREEN_PADDING } from '@/components/schedule/parts';
 import { Colors } from '@/constants/colors';
-import { MOCK_CALENDAR, TODAY, type CalendarEvent } from '@/data/calendar-mock';
-import { isPast, saveEstimate, useCalendarEvents } from '@/data/calendar-store';
-import { MOCK_HOME, type CategoryKey } from '@/data/mock';
-import { dateKey, parseDateKey } from '@/utils/date';
+import type { CalendarEvent } from '@/data/calendar-mock';
+import { eventDots } from '@/data/calendar-store';
+import { loadMonth, type Snapshot } from '@/data/month-store';
+import { defaultDay, shifted, todayKey, parseDateKey } from '@/utils/date';
+import { eventLabels } from '@/utils/category';
 import { won } from '@/utils/format';
 
-const categoryName = (e: CalendarEvent) =>
-  e.categoryLabel ?? MOCK_HOME.plan.categories.find((c) => c.key === e.category)?.shortName ?? e.category;
-
-const DATE_PARAM = /^\d{4}-\d{2}-\d{2}$/;
-
-const today = parseDateKey(TODAY);
-
 export default function CalendarScreen() {
+  return (
+    <MonthView tab allowEmpty>
+      {(snapshot) => <Calendar snapshot={snapshot} />}
+    </MonthView>
+  );
+}
+function Calendar({ snapshot }: { snapshot: Snapshot }) {
   const insets = useSafeAreaInsets();
-  const events = useCalendarEvents();
-
-  // route param `date`(YYYY-MM-DD)로 선택 날짜·표시 월 지정. 예: 추가 일정 등록 후
+  const { month } = snapshot;
   const params = useLocalSearchParams<{ date?: string; nonce?: string }>();
-  const paramDate = params.date && DATE_PARAM.test(params.date) ? params.date : null;
-  const initial = paramDate ?? TODAY;
+  const paramDate = params.date?.startsWith(month + '-') ? params.date : undefined;
+  const TODAY = todayKey();
   const scrollRef = useRef<ScrollViewInstance>(null);
-
-  const [view, setView] = useState(() => {
-    const d = parseDateKey(initial);
-    return { year: d.year, month: d.month };
-  });
-  const [selected, setSelected] = useState(initial);
-
-  // 이미 열려 다른 날짜를 보고 있던 경우에도 param 날짜로 맞춘다
-  const paramKey = `${params.date ?? ''}|${params.nonce ?? ''}`;
-  const [prevParamKey, setPrevParamKey] = useState(paramKey);
-  if (paramKey !== prevParamKey) {
-    setPrevParamKey(paramKey);
-    if (paramDate) {
-      const d = parseDateKey(paramDate);
-      setView({ year: d.year, month: d.month });
-      setSelected(paramDate);
-    }
+  const [selected, setSelected] = useState(paramDate ?? defaultDay(month));
+  const view = parseDateKey(month + '-01');
+  const selectionKey = month + '|' + params.nonce + '|' + paramDate;
+  const [previousKey, setPreviousKey] = useState(selectionKey);
+  if (selectionKey !== previousKey) {
+    setPreviousKey(selectionKey);
+    setSelected(paramDate ?? defaultDay(month));
   }
   useEffect(() => {
-    if (paramDate) scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }, [paramKey, paramDate]);
-
-  // 시트: open과 대상 일정을 따로 둬서 닫히는 애니메이션 동안 내용이 유지되게
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [sheetEventId, setSheetEventId] = useState<string | null>(null);
-  const sheetEvent = events.find((e) => e.id === sheetEventId) ?? null;
-
-  const moveMonth = (delta: number) => {
-    const d = new Date(view.year, view.month - 1 + delta, 1);
-    const next = { year: d.getFullYear(), month: d.getMonth() + 1 };
-    setView(next);
-    // 오늘이 있는 달이면 오늘, 아니면 1일을 선택
-    setSelected(next.year === today.year && next.month === today.month ? TODAY : dateKey(next.year, next.month, 1));
-  };
-
-  const dots: Record<string, DotTone> = {};
-  for (const e of events) {
-    dots[e.date] = isPast(e) ? 'past' : e.amount != null ? 'filled' : 'needed';
-  }
-
-  const upcoming = events.filter((e) => !isPast(e)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
-  const expectedTotal = upcoming.reduce((sum, e) => sum + (e.amount ?? 0), 0);
-  const neededCount = upcoming.filter((e) => e.amount == null).length;
-
+    if (paramDate) {
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [paramDate, params.nonce]);
+  const moveMonth = (delta: number) => void loadMonth(shifted(month, delta));
+  const dots: Record<string, DotTone> = eventDots(snapshot.events);
+  const events = snapshot.events.map((e) => ({
+    id: String(e.eventId),
+    date: e.date,
+    title: e.title,
+    time: e.startTime ?? '',
+    category: e.category && e.category !== 'OTHER' ? e.category.toLowerCase() as CalendarEvent['category'] : 'social' as const,
+    amount: e.actualAmount ?? e.expectedAmount,
+    settled: e.actualAmount !== null,
+    categoryLabel: [e.category && eventLabels[e.category], e.actualAmount !== null ? '정산 완료' : e.expectedAmount === null ? '예상 미입력' : '예상 지출'].filter(Boolean).join(' · '),
+  }));
+  const upcoming = events.filter((e) => e.date >= TODAY);
+  const expectedTotal = upcoming.reduce((s, e) => s + (e.settled ? 0 : e.amount ?? 0), 0);
+  const neededCount = events.filter((e) => !e.settled && e.date < TODAY).length;
   const dayEvents = events.filter((e) => e.date === selected);
   const dayIsPast = selected < TODAY;
-
-  const openSheet = (e: CalendarEvent) => {
-    setSheetEventId(e.id);
-    setSheetOpen(true);
-  };
-
-  /** 저장으로 닫힌 경우에만, 시트가 완전히 닫힌 뒤 알림 (iOS: 닫히는 중 Alert는 안 뜰 수 있음) */
-  const savedAlertPending = useRef(false);
-  const handleSheetDismiss = () => {
-    if (!savedAlertPending.current) return;
-    savedAlertPending.current = false;
-    Alert.alert('예상 지출을 저장했어요', undefined, [{ text: '확인' }], { cancelable: false });
-  };
-
-  const handleSave = (amount: number, category: CategoryKey) => {
-    if (!sheetEvent) return;
-    saveEstimate(sheetEvent.id, amount, category);
-    savedAlertPending.current = true;
-    setSheetOpen(false);
-    // TODO: 초과 시 조정 방안 화면으로 이동
-  };
-
   const renderCards = (list: CalendarEvent[], past = false) => (
     <View style={styles.cards}>
       {list.map((e) => (
         <EventCard
           key={e.id}
           event={e}
-          categoryName={categoryName(e)}
+          categoryName={e.categoryLabel ?? ''}
           past={past}
-          onPressAmount={() => openSheet(e)}
+          onEdit={() => router.push({ pathname: '/schedule', params: { id: e.id } })}
+          onPressAmount={() => router.push({ pathname: '/spending', params: { eventId: e.id } })}
         />
       ))}
     </View>
   );
-
   return (
     <View style={styles.screen}>
       {/* 고정 헤더 */}
@@ -119,13 +80,18 @@ export default function CalendarScreen() {
         <Text style={styles.headerTitle}>캘린더</Text>
         <View style={styles.syncPill}>
           <View style={styles.syncDot} />
-          <Text style={styles.syncText} numberOfLines={1}>
-            {MOCK_CALENDAR.syncLabel}
+          <Text style={styles.syncText} numberOfLines={1} accessibilityRole="button"
+            onPress={() => router.push({ pathname: '/schedule', params: { date: selected } })}>
+            {snapshot.home.plan ? '이번 달 일정 ' + events.length + '개' : '계획 미설정'}
           </Text>
         </View>
       </View>
 
-      <ScrollView ref={scrollRef} style={styles.scroll} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={scrollRef}
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}>
         <MonthCalendar
           year={view.year}
           month={view.month}
@@ -146,7 +112,7 @@ export default function CalendarScreen() {
               </View>
               {neededCount > 0 && (
                 <View style={styles.neededPill}>
-                  <Text style={styles.neededText}>{neededCount}개 입력 필요</Text>
+                  <Text style={styles.neededText}>{neededCount}개 정산 필요</Text>
                 </View>
               )}
             </View>
@@ -161,15 +127,6 @@ export default function CalendarScreen() {
           </>
         )}
       </ScrollView>
-
-      <AmountSheet
-        visible={sheetOpen}
-        event={sheetEvent}
-        events={events}
-        onClose={() => setSheetOpen(false)}
-        onSave={handleSave}
-        onDismiss={handleSheetDismiss}
-      />
     </View>
   );
 }

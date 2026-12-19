@@ -74,7 +74,12 @@ export function MonthCalendar({
         <Text style={[styles.monthTitle, compact && small.monthTitle]}>
           {year}년 {month}월
         </Text>
-        <Pressable onPress={onNext} hitSlop={12} style={styles.arrow} accessibilityRole="button" accessibilityLabel="다음 달">
+        <Pressable
+          onPress={onNext}
+          hitSlop={12}
+          style={styles.arrow}
+          accessibilityRole="button"
+          accessibilityLabel="다음 달">
           <Icon name={{ ios: 'chevron.right', android: 'chevron_right' }} size={18} color={Colors.text} />
         </Pressable>
       </View>
@@ -118,7 +123,11 @@ export function MonthCalendar({
                 </View>
                 {dot && (
                   <View
-                    style={[styles.dot, isSelected ? styles.dotBelowCircle : styles.dotBelowNumber, { backgroundColor: DOT_COLOR[dot] }]}
+                    style={[
+                      styles.dot,
+                      isSelected ? styles.dotBelowCircle : styles.dotBelowNumber,
+                      { backgroundColor: DOT_COLOR[dot] },
+                    ]}
                   />
                 )}
               </Pressable>
@@ -129,9 +138,9 @@ export function MonthCalendar({
 
       {showLegend && (
         <View style={styles.legend}>
-          <LegendItem tone="filled" label="예상 지출 입력됨" />
-          <LegendItem tone="needed" label="입력 필요" />
-          <LegendItem tone="past" label="지난 일정" />
+          <LegendItem tone="filled" label="예정" />
+          <LegendItem tone="needed" label="정산 필요" />
+          <LegendItem tone="past" label="정산 완료" />
         </View>
       )}
     </View>

@@ -5,12 +5,13 @@ import { BottomSheet } from '@/components/bottom-sheet';
 import { Icon } from '@/components/icon';
 import { applyPadKey, NumberPad } from '@/components/plan/number-pad';
 import { Colors } from '@/constants/colors';
-import type { VariableMeta } from '@/data/plan-mock';
+
 import { formatNumber, won } from '@/utils/format';
 
 const STEP = 10000;
-const MAX_DIGITS = 9;
-const MAX_AMOUNT = 10 ** MAX_DIGITS - 1;
+type VariableMeta = { key: string; name: string; lastMonth: number; recommended?: number; spent: number };
+const MAX_DIGITS = 13;
+const MAX_AMOUNT = 1_000_000_000_000;
 
 type Props = {
   visible: boolean;
@@ -52,7 +53,7 @@ export function BudgetSheet({ visible, item, current, spare, onClose, onApply }:
         ? { text: '지난달과 같아요', color: Colors.textSecondary }
         : { text: `지난달보다 ${won(diff)} 많아요`, color: Colors.danger };
 
-  const nextSpare = spare - (amount - current);
+  const nextSpare = spare - Math.max(amount, item.spent) + Math.max(current, item.spent);
   const worse = nextSpare < spare;
 
   return (
@@ -73,7 +74,9 @@ export function BudgetSheet({ visible, item, current, spare, onClose, onApply }:
       <Text style={[styles.compare, { color: compare.color }]}>{compare.text}</Text>
 
       <View style={styles.quickRow}>
-        <QuickPill label="추천 금액" onPress={() => setAmount(item.recommended)} />
+        {item.recommended !== undefined && (
+          <QuickPill label="추천 금액" onPress={() => setAmount(item.recommended ?? 0)} />
+        )}
         <QuickPill label="지난달 금액" onPress={() => setAmount(item.lastMonth)} />
         <QuickPill label="−1만" onPress={() => setAmount(amount - STEP)} />
         <QuickPill label="+1만" onPress={() => setAmount(amount + STEP)} />
@@ -95,6 +98,7 @@ export function BudgetSheet({ visible, item, current, spare, onClose, onApply }:
           <Text style={styles.cancelText}>취소</Text>
         </Pressable>
         <Pressable
+          disabled={amount > MAX_AMOUNT}
           onPress={() => onApply(amount)}
           accessibilityRole="button"
           style={({ pressed }) => [styles.apply, pressed && styles.pressed]}>

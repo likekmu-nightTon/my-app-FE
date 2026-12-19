@@ -125,7 +125,8 @@ export type GoalId = 'osaka' | 'laptop';
 
 /** 목표 목록에 쓰는 요약 정보 ("다른 목표" 카드 등) */
 export type GoalSummary = {
-  /** 기본 목표는 GoalId | 'emergency', 새로 추가한 목표는 'new-…' */
+  currentRate?: number;
+  /** 서버에서 발급한 목표 ID의 문자열 */
   id: string;
   title: string;
   /** 기한이 없으면 null → "기한 없음" */
@@ -143,7 +144,7 @@ export type GoalDetail = {
   /** "대표 목표 · 2027.2.5 출발" 의 뒷부분 */
   dateLabel: string;
   /** 목표 날짜 YYYY-MM-DD ("달성 계획" 카드의 매달 모을 금액 계산용) */
-  targetDate: string;
+  targetDate: string | null;
   /** 이번 달 예정 적립액 (링 차트 파란 구간) */
   monthlyPlanned: number;
   /** 검정 카드 맨 아래 문구: 이번 달 예정 적립액 / 남은 금액 */
