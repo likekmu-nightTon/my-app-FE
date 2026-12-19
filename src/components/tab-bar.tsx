@@ -22,7 +22,12 @@ export const FAB_SIZE = 56;
 /** FAB가 탭바 위로 튀어나오는 정도 */
 export const FAB_LIFT = 10;
 
-export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
+type TabBarProps = BottomTabBarProps & {
+  /** 탭(현재 탭 포함)이 눌릴 때마다 호출. 예: + 메뉴 닫기 */
+  onAnyTabPress?: () => void;
+};
+
+export function TabBar({ state, emitter, navigateToTab, insets, onAnyTabPress }: TabBarProps) {
   const renderTab = (index: number) => {
     const route = state.routes[index];
     if (!route) return null;
@@ -31,6 +36,7 @@ export function TabBar({ state, emitter, navigateToTab, insets }: BottomTabBarPr
     const color = focused ? Colors.primary : Colors.textSecondary;
 
     const onPress = () => {
+      onAnyTabPress?.();
       const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
       if (!focused && !event.defaultPrevented) navigateToTab(route.key);
     };
