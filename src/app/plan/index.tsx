@@ -181,7 +181,7 @@ function Editor({ snapshot }: { snapshot: Snapshot }) {
         <View style={[styles.card, styles.fixedCard]}>
           {!fixedExpenses.length && <Text style={styles.fixedDesc}>등록한 고정 지출이 없어요.</Text>}
           {fixedExpenses.map((item, i) => (
-            <Pressable key={item.fixedId} style={[styles.fixedRow, i > 0 && styles.fixedRowDivider]}
+            <Pressable key={item.fixedId === 0 ? `preview-${i}` : item.fixedId} style={[styles.fixedRow, i > 0 && styles.fixedRowDivider]}
               disabled={!base.home.plan}
               accessibilityRole="button" accessibilityHint={base.home.plan ? '눌러서 수정, 길게 눌러 삭제' : '계획 저장 후 수정 가능'}
               onPress={() => openFixed(item)} onLongPress={() => removeFixed(item)}>
