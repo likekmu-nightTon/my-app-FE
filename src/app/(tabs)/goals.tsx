@@ -6,26 +6,32 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RingChart } from '@/components/goal/ring-chart';
 import { ProgressBar } from '@/components/progress-bar';
 import { Colors } from '@/constants/colors';
-import {
-  MOCK_GOALS,
-  type GoalDetail,
-  type GoalId,
-  type GoalSummary,
-  type RichText,
-} from '@/data/mock';
+import { type GoalDetail, type RichText } from '@/data/mock';
 import { formatNumber, ratioOf, won } from '@/utils/format';
 
-const dDayLabel = (daysLeft: number | null) => (daysLeft === null ? '기한 없음' : `D-${daysLeft}`);
+import { MonthView } from '@/components/month-ui';
+import type { Snapshot } from '@/data/month-store';
+import { goalData } from '@/data/month-views';
+import { dDay } from '@/utils/date';
+type GoalSummary = ReturnType<typeof goalData>['goals'][number];
+const dDayLabel = (daysLeft: number | null) => (daysLeft === null ? '기한 없음' : dDay(daysLeft));
 
 // ---------------------------------------------------------------------------
 // screen
 // ---------------------------------------------------------------------------
 export default function GoalsScreen() {
+  return (
+    <MonthView tab allowEmpty>
+      {(snapshot) => <Goals snapshot={snapshot} />}
+    </MonthView>
+  );
+}
+function Goals({ snapshot }: { snapshot: Snapshot }) {
   const insets = useSafeAreaInsets();
-  const data = MOCK_GOALS;
+  const data = goalData(snapshot);
   const params = useLocalSearchParams<{ goal?: string; nonce?: string }>();
   const paramGoal = data.chipIds.find((id) => id === params.goal);
-  const [selectedId, setSelectedId] = useState<GoalId>(paramGoal ?? data.defaultId);
+  const [selectedId, setSelectedId] = useState<string>(paramGoal ?? data.defaultId);
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   // route param으로 목표 지정 (예: 홈의 목표 카드). 이미 열려 다른 목표를 보고 있던 경우에도 맞춘다.
@@ -42,7 +48,7 @@ export default function GoalsScreen() {
   const goal = data.goals.find((g) => g.id === selectedId)!;
   const detail = data.details[selectedId];
 
-  const selectGoal = (id: GoalId) => {
+  const selectGoal = (id: string) => {
     setSelectedId(id);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
@@ -59,9 +65,9 @@ export default function GoalsScreen() {
           <Text style={styles.headerTitle}>목표</Text>
           <Pressable
             accessibilityRole="button"
-            onPress={() => console.log('[goals] 새 목표')}
+            onPress={() => router.push({ pathname: '/plan', params: { edit: 'goal' } })}
             style={({ pressed }) => [styles.newGoalButton, pressed && styles.pressed]}>
-            <Text style={styles.newGoalText}>+ 새 목표</Text>
+            <Text style={styles.newGoalText}>{goal.target ? '목표 수정' : '+ 새 목표'}</Text>
           </Pressable>
         </View>
         <View style={styles.chips}>
@@ -108,10 +114,10 @@ function Rich({ parts, strongStyle }: { parts: RichText; strongStyle: object }) 
 }
 
 function SummaryCard({ goal, detail }: { goal: GoalSummary; detail: GoalDetail }) {
-  const percent = Math.round(ratioOf(goal.saved, goal.target) * 100);
+  const percent = goal.current;
   const footer =
     detail.footer === 'monthlyPlanned'
-      ? `이번 달 여유 ${won(detail.monthlyPlanned)} 예정`
+      ? `이번 달 저축 ${won(detail.monthlyPlanned)} 예정`
       : `목표까지 ${won(Math.max(0, goal.target - goal.saved))} 남았어요`;
 
   return (
@@ -190,7 +196,7 @@ function SavingPlanCard({ plan, onPress }: { plan: GoalDetail['savingPlan']; onP
   return (
     <View style={styles.blueCard}>
       <Text style={styles.cardTitle}>
-        절약 방안을 실천하면{'\n'}
+        이번 달 계획대로 저축하면{'\n'}
         <Rich parts={plan.headline} strongStyle={styles.cardTitle} />
       </Text>
 
@@ -220,13 +226,13 @@ function RecordsSection({ records }: { records: GoalDetail['records'] }) {
   return (
     <View style={styles.section}>
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>저축 기록</Text>
-        <Text style={styles.sectionMeta}>총 {records.length}회</Text>
+        <Text style={styles.sectionTitle}>저축 계획</Text>
+        <Text style={styles.sectionMeta}>{records.length ? '이번 달' : '미설정'}</Text>
       </View>
       {records.map((r, i) => (
         <Pressable
           key={r.id}
-          onPress={() => console.log('[goals] 저축 기록', r.id)}
+          onPress={() => router.push({ pathname: '/plan', params: { edit: 'goal' } })}
           style={[styles.recordRow, i > 0 && styles.recordDivider]}>
           <View style={styles.recordText}>
             <Text style={styles.recordTitle}>{r.title}</Text>

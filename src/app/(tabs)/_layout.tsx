@@ -30,12 +30,14 @@ export default function TabsLayout() {
       router.push('/spending');
       return;
     }
-    console.log('[add-menu] selected:', key);
+    router.push({ pathname: '/plan', params: { edit: 'income' } });
   };
 
   return (
     <View style={styles.root}>
-      <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <TabBar {...props} onAnyTabPress={closeAddMenu} />}>
+      <Tabs
+        screenOptions={{ headerShown: false }}
+        tabBar={(props) => <TabBar {...props} onAnyTabPress={closeAddMenu} />}>
         <Tabs.Screen name="index" options={{ title: '홈' }} />
         <Tabs.Screen name="savings" options={{ title: '절약' }} />
         <Tabs.Screen name="calendar" options={{ title: '캘린더' }} />
