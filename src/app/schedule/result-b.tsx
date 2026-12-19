@@ -32,7 +32,7 @@ export default function ResultBScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="지출 적정성 확인하기" />
+      <ScreenHeader />
       <ScrollView style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <ResultHero
           tone="over"
@@ -145,6 +145,7 @@ const styles = StyleSheet.create({
   },
   impactBox: {
     backgroundColor: Colors.surface,
+    borderRadius: 16,
     paddingHorizontal: 16,
     paddingVertical: 16,
   },

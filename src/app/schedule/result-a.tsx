@@ -35,7 +35,7 @@ export default function ResultAScreen() {
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title="지출 적정성 확인하기" />
+      <ScreenHeader />
       <ScrollView style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <ResultHero tone="ok" title={data.title} subtitle={subtitle} />
 

@@ -24,9 +24,6 @@ export const MOCK_SCHEDULE_FORM = {
   ] satisfies CalendarEvent[],
   defaultCategory: '약속 · 행사' as ScheduleCategory,
   defaultAmount: 30000,
-  /** 카테고리 남은 예산 안내 (금액은 고정 mock) */
-  remainingBudget: 80000,
-  plannedBudget: 120000,
   /** 와이어프레임 링크로 결과 B에 넘길 예상 금액 */
   overBudgetSampleAmount: 105000,
 };
