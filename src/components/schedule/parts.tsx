@@ -35,6 +35,7 @@ export function RadioCard({
   title,
   description,
   trailing,
+  trailingColor,
   onPress,
 }: {
   selected: boolean;
@@ -42,6 +43,8 @@ export function RadioCard({
   description: string;
   /** 오른쪽 회색 굵은 글씨 (선택) */
   trailing?: string;
+  /** 오른쪽 글씨 색 (기본 회색) */
+  trailingColor?: ColorValue;
   onPress: () => void;
 }) {
   return (
@@ -57,7 +60,9 @@ export function RadioCard({
         <Text style={styles.radioTitle}>{title}</Text>
         <Text style={styles.radioDesc}>{description}</Text>
       </View>
-      {trailing ? <Text style={styles.radioTrailing}>{trailing}</Text> : null}
+      {trailing ? (
+        <Text style={[styles.radioTrailing, trailingColor != null && { color: trailingColor }]}>{trailing}</Text>
+      ) : null}
     </Pressable>
   );
 }

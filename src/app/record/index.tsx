@@ -84,7 +84,7 @@ export default function RecordScreen() {
     setMenuOpen(false);
     if (key === 'expense') router.push('/spending');
     else if (key === 'schedule') router.push('/schedule');
-    else console.log('[record] add menu selected:', key);
+    else if (key === 'income') router.push('/income');
   };
 
   const fabBottom = fabBottomOf(insets.bottom);

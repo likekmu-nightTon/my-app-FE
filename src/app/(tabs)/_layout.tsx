@@ -30,6 +30,10 @@ export default function TabsLayout() {
       router.push('/spending');
       return;
     }
+    if (key === 'income') {
+      router.push('/income');
+      return;
+    }
     console.log('[add-menu] selected:', key);
   };
 
