@@ -7,6 +7,11 @@ export function reportError(error: unknown) {
   else Alert.alert('확인해 주세요', message);
 }
 
+export function notify(message: string) {
+  if (Platform.OS === 'web') window.alert(message);
+  else Alert.alert(message);
+}
+
 // 기존 행의 추가 동작. 뒤로 가거나 닫으면 변경하지 않는다.
 export function choose(title: string, options: string[]): Promise<number> {
   if (Platform.OS === 'web') {

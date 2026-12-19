@@ -10,13 +10,15 @@ type Props = {
   categoryName: string;
   /** 지난 일정은 금액을 회색으로 표시한다. */
   past?: boolean;
-  /** 제목을 누르면 수정, 금액을 누르면 정산 */
+  /** 제목을 누르면 수정, 금액을 누르면 예상 지출 입력(다가오는 일정) 또는 정산 */
   onEdit: () => void;
   onPressAmount: () => void;
+  /** 금액 버튼 접근성 이름. 기본 '정산' */
+  amountAction?: string;
 };
 
 /** 일정 카드: 날짜 | 제목 + 시간 · 카테고리 | 금액 버튼 */
-export function EventCard({ event, categoryName, past, onEdit, onPressAmount }: Props) {
+export function EventCard({ event, categoryName, past, onEdit, onPressAmount, amountAction = '정산' }: Props) {
   const { day } = parseDateKey(event.date);
   const filled = event.amount != null;
 
@@ -56,7 +58,7 @@ export function EventCard({ event, categoryName, past, onEdit, onPressAmount }: 
       </Pressable>
 
       {past ? (
-        <Text onPress={onPressAmount} accessibilityRole="button" accessibilityLabel="정산" style={styles.pastAmount}>
+        <Text onPress={onPressAmount} accessibilityRole="button" accessibilityLabel={amountAction} style={styles.pastAmount}>
           {filled ? won(event.amount!) : '-'}
         </Text>
       ) : (
@@ -64,7 +66,7 @@ export function EventCard({ event, categoryName, past, onEdit, onPressAmount }: 
           onPress={onPressAmount}
           hitSlop={6}
           accessibilityRole="button"
-          accessibilityLabel={categoryName + ' ' + won(event.amount ?? 0) + ' 정산'}
+          accessibilityLabel={categoryName + ' ' + (filled ? won(event.amount!) : '금액 미입력') + ' ' + amountAction}
           style={({ pressed }) => [
             styles.pill,
             filled ? styles.pillFilled : styles.pillNeeded,
